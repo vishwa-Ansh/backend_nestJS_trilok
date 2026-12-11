@@ -48,4 +48,7 @@ async function bootstrap() {
   await app.listen(port);
 }
 
-bootstrap();
+void bootstrap().catch((error: unknown) => {
+  console.error('Failed to start Trilok API:', error);
+  process.exitCode = 1;
+});

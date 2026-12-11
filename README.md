@@ -130,3 +130,8 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+## Trilok chat API
+
+The API provides `POST /api/chat` and `GET /api/chat/status`. It uses an OpenAI-compatible Chat Completions provider. Copy `.env.example` into the backend environment and set `CHAT_PROVIDER_BASE_URL`, `CHAT_PROVIDER_MODEL`, and optionally `CHAT_PROVIDER_API_KEY` and `CHAT_PROVIDER_TIMEOUT_MS`. Keep model credentials server-side.
+
+Requests accept `{ model, responseStyle, personalization, plugins, messages }` and respond with `{ reply, model }`. Provider responses may use `choices[0].message.content`, `{ reply }`, or `{ content }`. Plugin descriptors are accepted for frontend compatibility; this route does not execute plugins. For local development, point `NEXT_PUBLIC_TRILOK_CHAT_ENDPOINT` at `http://localhost:4000/api/chat`, and set `WEB_ORIGIN` or `WEB_ORIGINS` to the frontend origin for cross-origin requests.
