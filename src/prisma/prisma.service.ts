@@ -5,24 +5,10 @@ import { db } from './db.js';
 export class PrismaService implements OnModuleInit {
     async onModuleInit() {
         try {
-            const user = await db.orm.public.User
-                .where({})
-                .first();
-
-            console.log(
-                'PostgreSQL connected successfully'
-            );
-
-            console.log(
-                'First user:',
-                user ?? 'No users found'
-            );
+            await db.orm.public.User.where({}).first();
+            console.log('PostgreSQL connected successfully');
         } catch (error) {
-            console.error(
-                'PostgreSQL connection failed:',
-                error
-            );
-
+            console.error('PostgreSQL connection failed:', error);
             throw error;
         }
     }

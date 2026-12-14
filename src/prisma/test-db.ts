@@ -10,7 +10,7 @@ const main = async () => {
     emailVerified: false,
   });
 
-  console.log("Created user:", user);
+  console.log("Test user created successfully.");
 };
 
 main().catch((error) => {
