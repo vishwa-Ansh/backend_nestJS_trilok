@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module.js';
 
@@ -23,19 +24,21 @@ async function bootstrap() {
   const allowedOrigins = new Set(
     configuredOrigins.length > 0 ? configuredOrigins : ['http://localhost:3000'],
   );
-  const allowOrigin: (
-    requestOrigin: string | undefined,
-    callback: (error: Error | null, allow?: boolean) => void,
-  ) => void = (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-    return callback(null, false);
-  };
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const origin = request.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      response.setHeader('Access-Control-Allow-Origin', origin);
+      response.setHeader('Access-Control-Allow-Credentials', 'true');
+      response.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+      response.setHeader(
+        'Access-Control-Allow-Headers',
+        request.headers['access-control-request-headers'] ?? 'Content-Type, Authorization',
+      );
+      response.setHeader('Vary', 'Origin');
+    }
 
-  app.enableCors({
-    origin: allowOrigin,
-    credentials: true,
-    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    if (request.method === 'OPTIONS') return response.status(204).end();
+    next();
   });
 
   app.use(cookieParser());
