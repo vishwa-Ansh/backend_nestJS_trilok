@@ -22,6 +22,115 @@ export class ChatService {
     };
   }
 
+  async openStream(input: ChatRequestDto): Promise<AsyncIterable<string>> {
+    const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
+    const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
+    const requestModel = input.model?.trim();
+    const model = configuredModel || (requestModel && requestModel !== 'trilok' ? requestModel : '');
+
+    if (!baseUrl || !model) {
+      throw new ServiceUnavailableException(
+        'Chat provider is not configured. Set CHAT_PROVIDER_BASE_URL and CHAT_PROVIDER_MODEL on the backend.',
+      );
+    }
+
+    this.validateMessages(input);
+
+    const messages: ProviderMessage[] = [
+      { role: 'system', content: this.buildSystemPrompt(input) },
+      ...input.messages.map(({ role, content }) => ({ role, content })),
+    ];
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const apiKey = process.env.CHAT_PROVIDER_API_KEY?.trim();
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    let response: Response;
+    try {
+      response = await fetch(this.resolveEndpoint(baseUrl), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model, messages, stream: true }),
+        signal: AbortSignal.timeout(this.getTimeoutMs()),
+      });
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+        throw new GatewayTimeoutException('The model provider timed out. Please try again.');
+      }
+      throw new BadGatewayException('Could not reach the configured model provider. Check its URL and network access.');
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `The model provider returned HTTP ${response.status}. Check CHAT_PROVIDER_BASE_URL, CHAT_PROVIDER_MODEL, and CHAT_PROVIDER_API_KEY.`,
+      );
+    }
+
+    if (!response.body) throw new BadGatewayException('The model provider returned an empty stream.');
+
+    if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new BadGatewayException('The model provider returned invalid JSON.');
+      }
+      const reply = this.readReply(payload);
+      if (!reply) throw new BadGatewayException('The model provider returned an empty reply.');
+      return (async function* () { yield reply; })();
+    }
+
+    const service = this;
+    return {
+      async *[Symbol.asyncIterator]() {
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const readFrame = (frame: string) => {
+          const data = frame
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trimStart())
+            .join('\n');
+          if (!data || data === '[DONE]') return '';
+
+          let payload: unknown;
+          try {
+            payload = JSON.parse(data);
+          } catch {
+            throw new BadGatewayException('The model provider returned an invalid streaming response.');
+          }
+
+          if (payload && typeof payload === 'object') {
+            const error = (payload as Record<string, unknown>).error;
+            if (error) throw new BadGatewayException('The model provider returned a streaming error.');
+          }
+          return service.readDelta(payload);
+        };
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value, { stream: !done });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() ?? '';
+            for (const frame of frames) {
+              const delta = readFrame(frame);
+              if (delta) yield delta;
+            }
+            if (done) break;
+          }
+          if (buffer.trim()) {
+            const delta = readFrame(buffer);
+            if (delta) yield delta;
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      },
+    };
+  }
+
   async complete(input: ChatRequestDto) {
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
@@ -121,6 +230,7 @@ export class ChatService {
     const sections = [
       'You are Trilok, a helpful AI assistant. Answer the user accurately and clearly.',
       styleGuidance,
+      'Format answers with Markdown. Put every code example in a fenced code block with its language name, and keep explanations outside the code block.',
     ];
 
     if (input.personalization && Object.keys(input.personalization).length > 0) {
@@ -150,5 +260,35 @@ export class ChatService {
         .trim();
     }
     return '';
+  }
+
+  private readDelta(payload: unknown): string {
+    if (!payload || typeof payload !== 'object') return '';
+    const choices = (payload as Record<string, unknown>).choices;
+    if (!Array.isArray(choices) || !choices[0] || typeof choices[0] !== 'object') return '';
+    const delta = (choices[0] as Record<string, unknown>).delta;
+    if (!delta || typeof delta !== 'object') return '';
+    const content = (delta as Record<string, unknown>).content;
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+      return content
+        .filter((part): part is { text: string } => Boolean(part && typeof part === 'object' && 'text' in part && typeof part.text === 'string'))
+        .map((part) => part.text)
+        .join('');
+    }
+    return '';
+  }
+
+  private validateMessages(input: ChatRequestDto) {
+    if (input.messages.some((message) => !message.content.trim())) {
+      throw new BadRequestException('Chat messages must not be empty.');
+    }
+    const totalCharacters = input.messages.reduce((sum, message) => sum + message.content.length, 0);
+    if (totalCharacters > 120000) {
+      throw new BadRequestException('The conversation is too long. Start a new chat and try again.');
+    }
+    if (input.messages[input.messages.length - 1]?.role !== 'user') {
+      throw new BadRequestException('The last chat message must be from the user.');
+    }
   }
 }
