@@ -22,7 +22,7 @@ async function bootstrap() {
     .map((origin) => origin.trim())
     .filter(Boolean);
   const allowedOrigins = new Set(
-    configuredOrigins.length > 0 ? configuredOrigins : ['http://localhost:3000'],
+    configuredOrigins.length > 0 ? configuredOrigins : ['https://darkroot.vercel.app'],
   );
   app.use((request: Request, response: Response, next: NextFunction) => {
     const origin = request.headers.origin;
