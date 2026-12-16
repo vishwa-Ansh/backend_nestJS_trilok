@@ -6,6 +6,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUrl,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -35,6 +36,25 @@ export class ChatPluginDto {
   manifestUrl?: string;
 }
 
+export class ChatSearchContextDto {
+  @IsString()
+  @MaxLength(300)
+  title!: string;
+
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
+  url!: string;
+
+  @IsString()
+  @MaxLength(2000)
+  description!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  age?: string | null;
+}
+
 export class ChatRequestDto {
   @IsOptional()
   @IsString()
@@ -55,6 +75,13 @@ export class ChatRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatPluginDto)
   plugins?: ChatPluginDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ChatSearchContextDto)
+  webSearchContext?: ChatSearchContextDto[];
 
   @IsArray()
   @ArrayMinSize(1)
