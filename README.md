@@ -132,6 +132,6 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
 ## Trilok chat API
 
-The API provides `POST /api/chat` and `GET /api/chat/status`. It uses an OpenAI-compatible Chat Completions provider. Copy `.env.example` into the backend environment and set `CHAT_PROVIDER_BASE_URL`, `CHAT_PROVIDER_MODEL`, and optionally `CHAT_PROVIDER_API_KEY` and `CHAT_PROVIDER_TIMEOUT_MS`. Keep model credentials server-side.
+The API provides `POST /api/chat`, `GET /api/chat/status`, and `GET /api/search?q=...`. Chat uses an OpenAI-compatible Chat Completions provider. Copy `.env.example` into the backend environment and set `CHAT_PROVIDER_BASE_URL`, `CHAT_PROVIDER_MODEL`, and optionally `CHAT_PROVIDER_API_KEY` and `CHAT_PROVIDER_TIMEOUT_MS`. Keep model credentials server-side. Web search requires either `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY` on the server.
 
 Requests accept `{ model, responseStyle, personalization, plugins, messages }`. Replies stream as Server-Sent Events with `{ delta }` events followed by `[DONE]`; the backend asks the provider for streaming Chat Completions and also converts a non-streaming JSON provider reply into a single event. Plugin descriptors are accepted for frontend compatibility; this route does not execute plugins. For local development, point `NEXT_PUBLIC_TRILOK_CHAT_ENDPOINT` at `http://localhost:4000/api/chat`, and set `WEB_ORIGIN` or `WEB_ORIGINS` to the frontend origin for cross-origin requests.

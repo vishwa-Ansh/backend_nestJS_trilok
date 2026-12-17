@@ -25,8 +25,7 @@ export class ChatService {
   async openStream(input: ChatRequestDto): Promise<AsyncIterable<string>> {
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
-    const requestModel = input.model?.trim();
-    const model = configuredModel || (requestModel && requestModel !== 'trilok' ? requestModel : '');
+    const model = this.resolveModel(input.model, configuredModel);
 
     if (!baseUrl || !model) {
       throw new ServiceUnavailableException(
@@ -131,8 +130,7 @@ export class ChatService {
   async complete(input: ChatRequestDto) {
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
-    const requestModel = input.model?.trim();
-    const model = configuredModel || (requestModel && requestModel !== 'trilok' ? requestModel : '');
+    const model = this.resolveModel(input.model, configuredModel);
 
     if (!baseUrl || !model) {
       throw new ServiceUnavailableException(
@@ -207,6 +205,20 @@ export class ChatService {
     return /\/chat\/completions(?:\?.*)?$/.test(normalized)
       ? normalized
       : `${normalized}/chat/completions`;
+  }
+
+  private resolveModel(requestedModel?: string, configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim()) {
+    const aliases: Record<string, string | undefined> = {
+      trilok: process.env.CHAT_MODEL_TRILOK,
+      'trilok-reasoning': process.env.CHAT_MODEL_REASONING,
+      'trilok-code': process.env.CHAT_MODEL_CODE,
+      'trilok-fast': process.env.CHAT_MODEL_FAST,
+    };
+    const requested = requestedModel?.trim();
+    const alias = requested ? aliases[requested]?.trim() : undefined;
+    if (alias) return alias;
+    if (configuredModel) return configuredModel;
+    return requested && !Object.hasOwn(aliases, requested) ? requested : '';
   }
 
   private getTimeoutMs() {

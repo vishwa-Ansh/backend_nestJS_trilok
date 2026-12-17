@@ -11,9 +11,10 @@ import { VectorModule } from './vector/vector.module.js';
 import { AgentEngineModule } from './agent-engine/agent-engine.module.js';
 import { PrismaService } from './prisma/prisma.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SearchModule } from './search/search.module.js';
 
 @Module({
-  imports: [AuthModule, UsersModule, ConversationsModule, ChatModule, ModelsModule, FilesModule, VectorModule, AgentEngineModule, PrismaModule],
+  imports: [AuthModule, UsersModule, ConversationsModule, ChatModule, SearchModule, ModelsModule, FilesModule, VectorModule, AgentEngineModule, PrismaModule],
   controllers: [AppController],
   providers: [AppService, PrismaService],
 })
