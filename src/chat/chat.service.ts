@@ -229,8 +229,8 @@ export class ChatService {
   }
 
   private async assertPublicMcpHost(url: URL) {
-    const hostname = url.hostname.toLowerCase();
-    const localDevelopmentHost = process.env.NODE_ENV === 'development' && ['localhost', '127.0.0.1', '::1'].includes(hostname);
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const localDevelopmentHost = (process.env.NODE_ENV === 'development' || process.env.MCP_ALLOW_LOCAL_ENDPOINTS === 'true') && ['localhost', '127.0.0.1', '::1'].includes(hostname);
     if (localDevelopmentHost) return;
     if (url.protocol !== 'https:') throw new BadRequestException('MCP server URLs must use HTTPS. HTTP is allowed only for localhost during development.');
 
@@ -238,7 +238,7 @@ export class ChatService {
       if (isIP(address) === 4) {
         const octets = address.split('.').map(Number);
         const [first, second] = octets;
-        return !(first === 0 || first === 10 || first === 127 || first! >= 224 || (first === 100 && second! >= 64 && second! <= 127) || (first === 169 && second === 254) || (first === 172 && second! >= 16 && second! <= 31) || (first === 192 && (second === 0 || second === 168)) || (first === 198 && (second === 18 || second === 19 || second === 51)) || (first === 203 && second === 0));
+        return !(first === 0 || first === 10 || first === 127 || first! >= 224 || (first === 100 && second! >= 64 && second! <= 127) || (first === 169 && second === 254) || (first === 172 && second! >= 16 && second! <= 31) || (first === 192 && (second === 0 || second === 2 || second === 168)) || (first === 198 && (second === 18 || second === 19 || second === 51)) || (first === 203 && second === 0));
       }
       if (isIP(address) === 6) return /^2[0-9a-f]{3}:/i.test(address) && !/^2001:db8:/i.test(address);
       return false;
