@@ -1,8 +1,8 @@
 import {
   ArrayMaxSize,
   ArrayMinSize,
-  IsBoolean,
   IsArray,
+  IsBoolean,
   IsIn,
   IsObject,
   IsOptional,
@@ -62,6 +62,20 @@ export class ChatRequestDto {
   agentMode?: boolean;
 
   @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  agentTools?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  @MaxLength(2048, { each: true })
+  agentServers?: string[];
+
+  @IsOptional()
   @IsBoolean()
   voiceConversation?: boolean;
 
@@ -98,4 +112,12 @@ export class ChatRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatMessageDto)
   messages!: ChatMessageDto[];
+}
+
+export class ChatToolsRequestDto {
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  @MaxLength(2048, { each: true })
+  servers!: string[];
 }

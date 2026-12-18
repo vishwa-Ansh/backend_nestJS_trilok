@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { ChatRequestDto } from './chat.dto.js';
+import { ChatRequestDto, ChatToolsRequestDto } from './chat.dto.js';
 import { ChatService } from './chat.service.js';
 
 @Controller('chat')
@@ -10,6 +10,16 @@ export class ChatController {
   @Get('status')
   getStatus() {
     return this.chatService.getStatus();
+  }
+
+  @Get('tools')
+  getAgentTools() {
+    return this.chatService.listAgentTools();
+  }
+
+  @Post('tools')
+  connectAgentTools(@Body() body: ChatToolsRequestDto) {
+    return this.chatService.listAgentTools(body.servers);
   }
 
   @Post()
