@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  IsBoolean,
   IsArray,
   IsIn,
   IsObject,
@@ -56,6 +57,14 @@ export class ChatSearchContextDto {
 }
 
 export class ChatRequestDto {
+  @IsOptional()
+  @IsBoolean()
+  agentMode?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  voiceConversation?: boolean;
+
   @IsOptional()
   @IsString()
   @MaxLength(120)
