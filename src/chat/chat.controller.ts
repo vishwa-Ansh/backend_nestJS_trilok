@@ -22,6 +22,24 @@ export class ChatController {
     return this.chatService.listAgentTools(body.servers);
   }
 
+  @Post('code')
+  async codeWorkflow(@Body() body: ChatRequestDto, @Res() response: Response) {
+    const stream = this.chatService.openCodeWorkflow(body);
+    response.status(200);
+    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    response.setHeader('Cache-Control', 'no-cache, no-transform');
+    response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
+    response.flushHeaders();
+    try {
+      for await (const event of stream) response.write(`data: ${JSON.stringify(event)}\n\n`);
+      response.write('data: [DONE]\n\n');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The code workflow failed.';
+      response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+    } finally { response.end(); }
+  }
+
   @Post()
   async complete(@Body() body: ChatRequestDto, @Res() response: Response) {
     const stream = await this.chatService.openStream(body);

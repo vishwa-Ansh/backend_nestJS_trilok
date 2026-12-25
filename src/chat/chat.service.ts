@@ -13,9 +13,62 @@ type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string 
 type McpSession = { url: string; sessionId?: string; protocolVersion?: string; headers: Record<string, string> };
 type AgentToolDefinition = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 type AgentToolRoute = { session: McpSession; name: string; serverIndex: number };
+export type CodeWorkflowEvent = { type: 'status'; message: string } | { type: 'plan'; files: Array<{ path: string; responsibility: string }> } | { type: 'agent_start'; path: string; responsibility: string } | { type: 'agent_delta'; path: string; delta: string } | { type: 'agent_done'; path: string } | { type: 'complete' };
+
+class AsyncEventQueue<T> {
+  private values: T[] = [];
+  private waiters: Array<(value: T) => void> = [];
+  push(value: T) { const waiter = this.waiters.shift(); if (waiter) waiter(value); else this.values.push(value); }
+  next() { const value = this.values.shift(); return value !== undefined ? Promise.resolve(value) : new Promise<T>((resolve) => this.waiters.push(resolve)); }
+}
 
 @Injectable()
 export class ChatService {
+  async *openCodeWorkflow(input: ChatRequestDto): AsyncGenerator<CodeWorkflowEvent> {
+    if (input.messages.length !== 1 || input.messages[0]?.role !== 'user') throw new BadRequestException('Code workflow requires one user task.');
+    yield { type: 'status', message: 'Planning the project structure' };
+    const planner = await this.openStream({ ...input, messages: [
+      { role: 'user', content: `Plan a concise project structure for this request. Return only JSON with this exact shape: {"files":[{"path":"relative/path","responsibility":"what the file implements"}]}. Include up to 8 files, order shared foundations before dependents. Request: ${input.messages[0].content}` },
+    ] });
+    let planText = '';
+    for await (const delta of planner) planText += delta;
+    let files: Array<{ path: string; responsibility: string }>;
+    try {
+      const data = JSON.parse(planText.match(/\{[\s\S]*\}/)?.[0] ?? '') as { files?: unknown };
+      if (!Array.isArray(data.files)) throw new Error();
+      files = data.files.flatMap((entry): Array<{ path: string; responsibility: string }> => {
+        if (!entry || typeof entry !== 'object') return [];
+        const item = entry as { path?: unknown; responsibility?: unknown };
+        if (typeof item.path !== 'string' || typeof item.responsibility !== 'string') return [];
+        const path = item.path.replaceAll('\\', '/').replace(/^\/+/, '');
+        if (!path || path.split('/').some((part) => part === '..') || path.length > 180) return [];
+        return [{ path, responsibility: item.responsibility.slice(0, 300) }];
+      }).slice(0, 8);
+      if (!files.length || new Set(files.map(({ path }) => path)).size !== files.length) throw new Error();
+    } catch { throw new BadGatewayException('The code planner returned an invalid project structure.'); }
+    yield { type: 'plan', files };
+
+    const events = new AsyncEventQueue<CodeWorkflowEvent>();
+    const request = input.messages[0].content;
+    const tasks = files.map(async (file, index) => {
+      events.push({ type: 'agent_start', path: file.path, responsibility: file.responsibility });
+      try {
+        const stream = await this.openStream({ ...input, messages: [
+          { role: 'user', content: `You are parallel file agent ${index + 1}. Write complete contents for exactly this file: ${file.path}. Responsibility: ${file.responsibility}. Return source only, no markdown fences or explanation. Other planned files: ${files.map(({ path }) => path).join(', ')}. User request: ${request}` },
+        ] });
+        for await (const delta of stream) events.push({ type: 'agent_delta', path: file.path, delta });
+      } finally { events.push({ type: 'agent_done', path: file.path }); }
+    });
+    let done = 0;
+    while (done < files.length) {
+      const event = await events.next();
+      if (event.type === 'agent_done') done += 1;
+      yield event;
+    }
+    await Promise.all(tasks);
+    yield { type: 'complete' };
+  }
+
   getStatus() {
     const endpoint = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const model = process.env.CHAT_PROVIDER_MODEL?.trim();
@@ -62,9 +115,8 @@ export class ChatService {
     }
 
     if (!response.ok) {
-      throw new BadGatewayException(
-        `The model provider returned HTTP ${response.status}. Check CHAT_PROVIDER_BASE_URL, CHAT_PROVIDER_MODEL, and CHAT_PROVIDER_API_KEY.`,
-      );
+      const detail = await this.readProviderError(response);
+      throw new BadGatewayException(`The model provider returned HTTP ${response.status}${detail ? `: ${detail}` : '. Check CHAT_PROVIDER_BASE_URL, CHAT_PROVIDER_MODEL, and CHAT_PROVIDER_API_KEY.'}`);
     }
 
     if (!response.body) throw new BadGatewayException('The model provider returned an empty stream.');
@@ -357,6 +409,21 @@ export class ChatService {
     return /\/chat\/completions(?:\?.*)?$/.test(normalized)
       ? normalized
       : `${normalized}/chat/completions`;
+  }
+
+  private async readProviderError(response: Response) {
+    try {
+      const body = await response.text();
+      if (!body) return '';
+      let message = body;
+      try {
+        const payload = JSON.parse(body) as { error?: { message?: unknown; code?: unknown }; message?: unknown };
+        const providerMessage = payload.error?.message ?? payload.message;
+        const code = payload.error?.code;
+        message = `${typeof providerMessage === 'string' ? providerMessage : body}${code ? ` (code: ${String(code).slice(0, 80)})` : ''}`;
+      } catch { /* Keep a short plain-text provider response. */ }
+      return `: ${message.replace(/[\r\n\t]+/g, ' ').slice(0, 500)}`;
+    } catch { return ''; }
   }
 
   private resolveModel(requestedModel?: string, configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim()) {
