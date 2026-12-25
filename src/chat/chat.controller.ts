@@ -25,7 +25,9 @@ export class ChatController {
   @Post('code')
   async codeWorkflow(@Body() body: ChatRequestDto, @Res() response: Response) {
     const abortController = new AbortController();
-    response.on('close', () => abortController.abort());
+    response.on('close', () => {
+      if (!response.writableEnded) abortController.abort();
+    });
     const stream = this.chatService.openCodeWorkflow(body, abortController.signal);
     response.status(200);
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -47,7 +49,10 @@ export class ChatController {
 
   @Post()
   async complete(@Body() body: ChatRequestDto, @Res() response: Response) {
-    const stream = await this.chatService.openStream(body);
+    const abortController = new AbortController();
+    response.on('close', () => {
+      if (!response.writableEnded) abortController.abort();
+    });
 
     response.status(200);
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -57,13 +62,28 @@ export class ChatController {
     response.flushHeaders();
 
     try {
+      response.write(`data: ${JSON.stringify({ type: 'activity', status: 'understanding' })}\n\n`);
+      const stream = await this.chatService.openStream(body, abortController.signal, (status) => {
+        if (!response.destroyed && !abortController.signal.aborted) response.write(`data: ${JSON.stringify({ type: 'activity', status })}\n\n`);
+      });
+      let generated = false;
       for await (const delta of stream) {
-        response.write(`data: ${JSON.stringify({ delta })}\n\n`);
+        if (response.destroyed || abortController.signal.aborted) break;
+        if (!generated) {
+          generated = true;
+          response.write(`data: ${JSON.stringify({ type: 'status', status: 'generating' })}\n\n`);
+        }
+        response.write(`data: ${JSON.stringify({ type: 'token', content: delta, delta })}\n\n`);
       }
-      response.write('data: [DONE]\n\n');
+      if (!response.destroyed && !abortController.signal.aborted) {
+        response.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+        response.write('data: [DONE]\n\n');
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The model stream failed.';
-      response.write(`data: ${JSON.stringify({ error: message })}\n\n`);
+      if (!response.destroyed && !abortController.signal.aborted) {
+        response.write(`data: ${JSON.stringify({ type: 'error', message, error: message })}\n\n`);
+      }
     } finally {
       response.end();
     }

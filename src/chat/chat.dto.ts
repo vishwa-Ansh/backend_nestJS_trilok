@@ -59,6 +59,18 @@ export class ChatSearchContextDto {
 export class ChatRequestDto {
   @IsOptional()
   @IsBoolean()
+  developerModeEnabled?: boolean;
+
+  @IsOptional()
+  @IsIn(['automatic', 'manual', 'disabled'])
+  webSearchMode?: 'automatic' | 'manual' | 'disabled';
+
+  @IsOptional()
+  @IsBoolean()
+  webSearchUnavailable?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   agentMode?: boolean;
 
   @IsOptional()
