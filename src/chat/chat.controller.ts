@@ -24,7 +24,9 @@ export class ChatController {
 
   @Post('code')
   async codeWorkflow(@Body() body: ChatRequestDto, @Res() response: Response) {
-    const stream = this.chatService.openCodeWorkflow(body);
+    const abortController = new AbortController();
+    response.on('close', () => abortController.abort());
+    const stream = this.chatService.openCodeWorkflow(body, abortController.signal);
     response.status(200);
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     response.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -32,11 +34,14 @@ export class ChatController {
     response.setHeader('X-Accel-Buffering', 'no');
     response.flushHeaders();
     try {
-      for await (const event of stream) response.write(`data: ${JSON.stringify(event)}\n\n`);
-      response.write('data: [DONE]\n\n');
+      for await (const event of stream) {
+        if (response.destroyed) break;
+        response.write(`data: ${JSON.stringify(event)}\n\n`);
+      }
+      if (!response.destroyed) response.write('data: [DONE]\n\n');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The code workflow failed.';
-      response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      if (!response.destroyed) response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
     } finally { response.end(); }
   }
 

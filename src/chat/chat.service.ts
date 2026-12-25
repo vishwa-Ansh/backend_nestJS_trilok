@@ -24,12 +24,12 @@ class AsyncEventQueue<T> {
 
 @Injectable()
 export class ChatService {
-  async *openCodeWorkflow(input: ChatRequestDto): AsyncGenerator<CodeWorkflowEvent> {
+  async *openCodeWorkflow(input: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<CodeWorkflowEvent> {
     if (input.messages.length !== 1 || input.messages[0]?.role !== 'user') throw new BadRequestException('Code workflow requires one user task.');
     yield { type: 'status', message: 'Planning the project structure' };
     const planner = await this.openStream({ ...input, messages: [
       { role: 'user', content: `Plan a concise project structure for this request. Return only JSON with this exact shape: {"files":[{"path":"relative/path","responsibility":"what the file implements"}]}. Include up to 8 files, order shared foundations before dependents. Request: ${input.messages[0].content}` },
-    ] });
+    ] }, signal);
     let planText = '';
     for await (const delta of planner) planText += delta;
     let files: Array<{ path: string; responsibility: string }>;
@@ -47,6 +47,7 @@ export class ChatService {
       if (!files.length || new Set(files.map(({ path }) => path)).size !== files.length) throw new Error();
     } catch { throw new BadGatewayException('The code planner returned an invalid project structure.'); }
     yield { type: 'plan', files };
+    yield { type: 'status', message: `Assigned ${files.length} files to parallel agents` };
 
     const events = new AsyncEventQueue<CodeWorkflowEvent>();
     const request = input.messages[0].content;
@@ -54,8 +55,8 @@ export class ChatService {
       events.push({ type: 'agent_start', path: file.path, responsibility: file.responsibility });
       try {
         const stream = await this.openStream({ ...input, messages: [
-          { role: 'user', content: `You are parallel file agent ${index + 1}. Write complete contents for exactly this file: ${file.path}. Responsibility: ${file.responsibility}. Return source only, no markdown fences or explanation. Other planned files: ${files.map(({ path }) => path).join(', ')}. User request: ${request}` },
-        ] });
+          { role: 'user', content: `You are parallel file agent ${index + 1}. Write complete contents for exactly this file: ${file.path}. Responsibility: ${file.responsibility}. Return source only, no markdown fences or explanation. Preserve real line breaks and conventional indentation; never compress a source file into one line. Put each import, declaration, and statement on its own properly formatted line. Other planned files: ${files.map(({ path }) => path).join(', ')}. User request: ${request}` },
+        ] }, signal);
         for await (const delta of stream) events.push({ type: 'agent_delta', path: file.path, delta });
       } finally { events.push({ type: 'agent_done', path: file.path }); }
     });
@@ -66,6 +67,7 @@ export class ChatService {
       yield event;
     }
     await Promise.all(tasks);
+    yield { type: 'status', message: 'All agents finished; preparing the workspace' };
     yield { type: 'complete' };
   }
 
@@ -80,7 +82,7 @@ export class ChatService {
     };
   }
 
-  async openStream(input: ChatRequestDto): Promise<AsyncIterable<string>> {
+  async openStream(input: ChatRequestDto, signal?: AbortSignal): Promise<AsyncIterable<string>> {
     if (input.agentMode) return this.openAgentStream(input);
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
@@ -105,7 +107,7 @@ export class ChatService {
         method: 'POST',
         headers,
         body: JSON.stringify({ model, messages, stream: true, max_completion_tokens: this.getMaxCompletionTokens() }),
-        signal: AbortSignal.timeout(this.getTimeoutMs()),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(this.getTimeoutMs()), signal]) : AbortSignal.timeout(this.getTimeoutMs()),
       });
     } catch (error) {
       if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
