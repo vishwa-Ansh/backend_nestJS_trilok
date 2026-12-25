@@ -13,7 +13,7 @@ type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string 
 type McpSession = { url: string; sessionId?: string; protocolVersion?: string; headers: Record<string, string> };
 type AgentToolDefinition = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 type AgentToolRoute = { session: McpSession; name: string; serverIndex: number };
-export type CodeWorkflowEvent = { type: 'status'; message: string } | { type: 'plan'; files: Array<{ path: string; responsibility: string }> } | { type: 'agent_start'; path: string; responsibility: string } | { type: 'agent_delta'; path: string; delta: string } | { type: 'agent_done'; path: string } | { type: 'complete' };
+export type CodeWorkflowEvent = { type: 'status'; message: string } | { type: 'plan'; files: Array<{ path: string; responsibility: string }> } | { type: 'agent_start'; path: string; responsibility: string } | { type: 'agent_delta'; path: string; delta: string } | { type: 'agent_done'; path: string } | { type: 'summary_delta'; delta: string } | { type: 'complete' };
 
 class AsyncEventQueue<T> {
   private values: T[] = [];
@@ -67,7 +67,16 @@ export class ChatService {
       yield event;
     }
     await Promise.all(tasks);
-    yield { type: 'status', message: 'All agents finished; preparing the workspace' };
+    yield { type: 'status', message: 'Writing the project explanation' };
+    try {
+      const summary = await this.openStream({ ...input, messages: [
+        { role: 'user', content: `The project files have been generated. Write a useful follow-up response directly below their directory tree. Use the same language and tone as the user's request. Start with a short heading equivalent to "Key files ka role:" and explain the most important files using the supplied paths and responsibilities. Then add a short closing paragraph with practical next steps or a clarifying question only if the request leaves a real ambiguity. Do not claim you inspected file contents. Do not include code fences. User request: ${request}\nPlanned files and responsibilities:\n${files.map(({ path, responsibility }) => `- ${path}: ${responsibility}`).join('\n')}` },
+      ] }, signal);
+      for await (const delta of summary) yield { type: 'summary_delta', delta };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // Keep the generated workspace and its file-role fallback available if the provider cannot create a summary.
+    }
     yield { type: 'complete' };
   }
 
