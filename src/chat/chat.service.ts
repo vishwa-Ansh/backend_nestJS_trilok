@@ -586,6 +586,10 @@ export class ChatService {
       ] : []),
     ];
 
+    if (input.projectContext) {
+      sections.push(`This chat belongs to the user project "${input.projectContext.name}". Keep the conversation focused on this project's work when relevant.${input.projectContext.instructions?.trim() ? ` Project instructions: ${input.projectContext.instructions.trim().slice(0, 5000)}` : ''}`);
+    }
+
     if (input.voiceConversation) {
       sections.push(
         'The user is speaking with you by voice. Respond like a natural, attentive conversation partner: answer the actual request directly, follow the user\'s instructions, and keep the spoken reply concise and easy to say aloud. Match the user\'s language and writing style (including Roman Hindi/Hinglish when they use it). Avoid Markdown, headings, bullet lists, code fences, stage directions, and canned preambles. Ask one brief clarifying question only when you need it. Do not narrate your reasoning or merely describe what you could do; carry out the request.',

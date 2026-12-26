@@ -56,6 +56,17 @@ export class ChatSearchContextDto {
   age?: string | null;
 }
 
+export class ChatProjectContextDto {
+  @IsString()
+  @MaxLength(80)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  instructions?: string;
+}
+
 export class ChatRequestDto {
   @IsOptional()
   @IsBoolean()
@@ -108,6 +119,11 @@ export class ChatRequestDto {
   @IsOptional()
   @IsObject()
   personalization?: Record<string, unknown>;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ChatProjectContextDto)
+  projectContext?: ChatProjectContextDto;
 
   @IsOptional()
   @IsArray()
