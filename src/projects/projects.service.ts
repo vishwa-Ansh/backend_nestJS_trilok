@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export type ProjectOwner = { userId: number } | { guestId: string };
-export type ProjectDocument = { id: string; name: string; content: string; createdAt: string; updatedAt: string };
+export type ProjectDocument = { id: string; name: string; content?: string; createdAt: string; updatedAt: string };
 export type ProjectRecord = {
   id: string;
   name: string;
@@ -30,6 +30,13 @@ const documentColumns = {
   createdAt: { codecId: 'pg/timestamptz-string@1', nullable: false },
   updatedAt: { codecId: 'pg/timestamptz-string@1', nullable: false },
 } as const;
+const documentMetadataColumns = {
+  id: { codecId: 'pg/int4@1', nullable: false },
+  projectId: { codecId: 'pg/int4@1', nullable: false },
+  name: { codecId: 'pg/text@1', nullable: false },
+  createdAt: { codecId: 'pg/timestamptz-string@1', nullable: false },
+  updatedAt: { codecId: 'pg/timestamptz-string@1', nullable: false },
+} as const;
 
 @Injectable()
 export class ProjectsService {
@@ -39,16 +46,16 @@ export class ProjectsService {
 
   async list(owner: ProjectOwner): Promise<ProjectRecord[]> {
     const rows = 'userId' in owner
-      ? await this.db.query(this.db.raw.sql`SELECT "id", "name", "description", "instructions", "createdAt", "updatedAt" FROM "Project" WHERE "userId" = ${owner.userId} ORDER BY "updatedAt" DESC, "id" DESC`.returnsRow(projectColumns).build())
-      : await this.db.query(this.db.raw.sql`SELECT "id", "name", "description", "instructions", "createdAt", "updatedAt" FROM "Project" WHERE "guestId" = ${owner.guestId}::uuid ORDER BY "updatedAt" DESC, "id" DESC`.returnsRow(projectColumns).build());
-    return Promise.all(rows.map((row) => this.withDocuments(row)));
+      ? await this.db.query(this.db.raw.sql`SELECT "id", "name", "description", "instructions", "createdAt", "updatedAt" FROM "Project" WHERE "userId" = ${owner.userId} ORDER BY "updatedAt" DESC, "id" DESC LIMIT 100`.returnsRow(projectColumns).build())
+      : await this.db.query(this.db.raw.sql`SELECT "id", "name", "description", "instructions", "createdAt", "updatedAt" FROM "Project" WHERE "guestId" = ${owner.guestId}::uuid ORDER BY "updatedAt" DESC, "id" DESC LIMIT 100`.returnsRow(projectColumns).build());
+    return Promise.all(rows.map((row) => this.withDocuments(row, false)));
   }
 
   async get(owner: ProjectOwner, projectId: string): Promise<ProjectRecord> {
     const id = this.parseId(projectId);
     const row = await this.findOwned(owner, id);
     if (!row) throw new NotFoundException('Project not found.');
-    return this.withDocuments(row);
+    return this.withDocuments(row, true);
   }
 
   async listConversations(owner: ProjectOwner, projectId: string) {
@@ -89,7 +96,7 @@ export class ProjectsService {
       : this.db.raw.sql`UPDATE "Project" SET "name" = ${name}, "description" = ${description}, "instructions" = ${instructions}, "updatedAt" = now() WHERE "id" = ${id} AND "guestId" = ${owner.guestId}::uuid RETURNING "id", "name", "description", "instructions", "createdAt", "updatedAt"`.returnsRow(projectColumns).build();
     const [row] = await this.db.query(query);
     if (!row) throw new NotFoundException('Project not found.');
-    return this.withDocuments(row);
+    return this.withDocuments(row, true);
   }
 
   async remove(owner: ProjectOwner, projectId: string) {
@@ -136,8 +143,10 @@ export class ProjectsService {
     return row;
   }
 
-  private async withDocuments(row: { id: number; name: string; description: string; instructions: string; createdAt: string; updatedAt: string }): Promise<ProjectRecord> {
-    const documents = await this.db.query(this.db.raw.sql`SELECT "id", "projectId", "name", "content", "createdAt", "updatedAt" FROM "ProjectDocument" WHERE "projectId" = ${row.id} ORDER BY "createdAt" ASC, "id" ASC`.returnsRow(documentColumns).build());
+  private async withDocuments(row: { id: number; name: string; description: string; instructions: string; createdAt: string; updatedAt: string }, includeContent: boolean): Promise<ProjectRecord> {
+    const documents = includeContent
+      ? await this.db.query(this.db.raw.sql`SELECT "id", "projectId", "name", "content", "createdAt", "updatedAt" FROM "ProjectDocument" WHERE "projectId" = ${row.id} ORDER BY "createdAt" ASC, "id" ASC LIMIT 10`.returnsRow(documentColumns).build())
+      : await this.db.query(this.db.raw.sql`SELECT "id", "projectId", "name", "createdAt", "updatedAt" FROM "ProjectDocument" WHERE "projectId" = ${row.id} ORDER BY "createdAt" ASC, "id" ASC LIMIT 10`.returnsRow(documentMetadataColumns).build());
     return {
       ...row,
       id: String(row.id),

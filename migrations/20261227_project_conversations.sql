@@ -27,8 +27,6 @@ CREATE TABLE IF NOT EXISTS "ProjectDocument" (
 
 CREATE INDEX IF NOT EXISTS "ProjectDocument_projectId_createdAt_idx" ON "ProjectDocument" ("projectId", "createdAt");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "Conversation_id_userId_key" ON "Conversation" ("id", "userId");
-
 CREATE TABLE IF NOT EXISTS "ProjectConversation" (
   "conversationId" INTEGER PRIMARY KEY,
   "projectId" INTEGER NOT NULL,
@@ -37,7 +35,7 @@ CREATE TABLE IF NOT EXISTS "ProjectConversation" (
   CONSTRAINT "ProjectConversation_project_owner_fkey"
     FOREIGN KEY ("projectId", "userId") REFERENCES "Project"("id", "userId") ON DELETE CASCADE,
   CONSTRAINT "ProjectConversation_conversation_owner_fkey"
-    FOREIGN KEY ("conversationId", "userId") REFERENCES "Conversation"("id", "userId") ON DELETE CASCADE
+    FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS "ProjectConversation_projectId_createdAt_idx" ON "ProjectConversation" ("projectId", "createdAt");

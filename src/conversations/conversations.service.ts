@@ -18,6 +18,13 @@ export class ConversationsService {
     return new Map(rows.map((row) => [row.conversationId, String(row.projectId)]));
   }
 
+  private async projectIdFor(userId: number, conversationId: number) {
+    const [row] = await this.prisma.client.query(this.prisma.client.raw.sql`SELECT "projectId" FROM "ProjectConversation" WHERE "userId" = ${userId} AND "conversationId" = ${conversationId} LIMIT 1`.returnsRow({
+      projectId: { codecId: 'pg/int4@1', nullable: false },
+    }).build());
+    return row ? String(row.projectId) : undefined;
+  }
+
   async list(userId: number) {
     const rows = await this.prisma.client.orm.public.Conversation
       .where({ userId })
@@ -52,8 +59,7 @@ export class ConversationsService {
         .limit(MAX_MESSAGES_PER_CONVERSATION))
       .first();
     if (!row) throw new NotFoundException('Conversation not found.');
-    const projectIds = await this.projectIdsFor(userId);
-    return { ...row, title: row.title || 'New conversation', id: String(row.id), projectId: projectIds.get(row.id), messages: row.messages.map((message) => ({ ...message, id: String(message.id) })) };
+    return { ...row, title: row.title || 'New conversation', id: String(row.id), projectId: await this.projectIdFor(userId, row.id), messages: row.messages.map((message) => ({ ...message, id: String(message.id) })) };
   }
 
   async create(userId: number, title: string, messages: ConversationMessageDto[] = [], projectId?: string) {
@@ -88,13 +94,13 @@ export class ConversationsService {
     const conversationId = this.parseId(id);
     const conversation = await this.prisma.client.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
     if (!conversation) throw new NotFoundException('Conversation not found.');
-    const projectId = (await this.projectIdsFor(userId)).get(conversationId);
+    const projectId = await this.projectIdFor(userId, conversationId);
     if (!projectId) return undefined;
     const project = await this.projects.get({ userId }, projectId);
     return {
       name: project.name,
       instructions: project.instructions,
-      documents: project.documents.map(({ name, content }) => ({ name, content })),
+      documents: project.documents.map(({ name, content }) => ({ name, content: content ?? '' })),
     };
   }
 
