@@ -9,6 +9,8 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { ChatRequestDto } from './chat.dto.js';
 import { SearchService } from '../search/search.service.js';
+import { DeveloperOrchestratorService } from '../agent-engine/developer-orchestrator.service.js';
+import type { DeveloperStreamEvent } from '../agent-engine/repository-tools.service.js';
 
 type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 type McpSession = { url: string; sessionId?: string; protocolVersion?: string; headers: Record<string, string> };
@@ -25,12 +27,13 @@ class AsyncEventQueue<T> {
 
 @Injectable()
 export class ChatService {
-  constructor(private readonly searchService: SearchService) {}
+  constructor(private readonly searchService: SearchService, private readonly developerOrchestrator: DeveloperOrchestratorService) {}
 
   async *openCodeWorkflow(input: ChatRequestDto, signal?: AbortSignal): AsyncGenerator<CodeWorkflowEvent> {
     if (input.messages.length !== 1 || input.messages[0]?.role !== 'user') throw new BadRequestException('Code workflow requires one user task.');
+    const workflowInput = { ...input, developerModeEnabled: false };
     yield { type: 'status', message: 'Planning the project structure' };
-    const planner = await this.openStream({ ...input, messages: [
+    const planner = await this.openStream({ ...workflowInput, messages: [
       { role: 'user', content: `Plan a concise project structure for this request. Return only JSON with this exact shape: {"files":[{"path":"relative/path","responsibility":"what the file implements"}]}. Include up to 8 files, order shared foundations before dependents. Request: ${input.messages[0].content}` },
     ] }, signal);
     let planText = '';
@@ -58,7 +61,7 @@ export class ChatService {
     const tasks = files.map(async (file, index) => {
       events.push({ type: 'agent_start', path: file.path, responsibility: file.responsibility });
       try {
-        const stream = await this.openStream({ ...input, messages: [
+        const stream = await this.openStream({ ...workflowInput, messages: [
           { role: 'user', content: `You are parallel file agent ${index + 1}. Write complete contents for exactly this file: ${file.path}. Responsibility: ${file.responsibility}. Return source only, no markdown fences or explanation. Preserve real line breaks and conventional indentation; never compress a source file into one line. Put each import, declaration, and statement on its own properly formatted line. Other planned files: ${files.map(({ path }) => path).join(', ')}. User request: ${request}` },
         ] }, signal);
         for await (const delta of stream) events.push({ type: 'agent_delta', path: file.path, delta });
@@ -76,7 +79,7 @@ export class ChatService {
     if (taskError) throw taskError;
     yield { type: 'status', message: 'Writing the project explanation' };
     try {
-      const summary = await this.openStream({ ...input, messages: [
+      const summary = await this.openStream({ ...workflowInput, messages: [
         { role: 'user', content: `The project files have been generated. Write a useful follow-up response directly below their directory tree. Use the same language and tone as the user's request. Start with a short heading equivalent to "Key files ka role:" and explain the most important files using the supplied paths and responsibilities. Then add a short closing paragraph with practical next steps or a clarifying question only if the request leaves a real ambiguity. Do not claim you inspected file contents. Do not include code fences. User request: ${request}\nPlanned files and responsibilities:\n${files.map(({ path, responsibility }) => `- ${path}: ${responsibility}`).join('\n')}` },
       ] }, signal);
       for await (const delta of summary) yield { type: 'summary_delta', delta };
@@ -98,7 +101,12 @@ export class ChatService {
     };
   }
 
-  async openStream(input: ChatRequestDto, signal?: AbortSignal, onActivity?: (state: string) => void): Promise<AsyncIterable<string>> {
+  async openStream(input: ChatRequestDto, signal?: AbortSignal, onActivity?: (state: string) => void, onDeveloperEvent?: (event: DeveloperStreamEvent) => void): Promise<AsyncIterable<string>> {
+    this.validateMessages(input);
+    if (input.developerModeEnabled) {
+      const reply = await this.developerOrchestrator.run(input, signal, onActivity, onDeveloperEvent);
+      return (async function* () { yield reply; })();
+    }
     if (input.agentMode) return this.openAgentStream(input, signal);
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
@@ -122,8 +130,10 @@ export class ChatService {
         try {
           const decision = await this.decideSearch(input, model, signal);
           const question = input.messages[input.messages.length - 1]?.content ?? '';
-          shouldSearch = decision.search || (decision.confidence !== undefined && decision.confidence < 0.72) || this.hasFreshnessOrVerificationIntent(question) || this.hasNamedEntityLookupIntent(question);
-          if (decision.query) query = decision.query;
+          const namedEntityLookup = this.hasNamedEntityLookupIntent(question);
+          shouldSearch = decision.search || (decision.confidence !== undefined && decision.confidence < 0.72) || this.hasFreshnessOrVerificationIntent(question) || namedEntityLookup;
+          // Keep obscure package/project lookups grounded in the user's exact spelling.
+          if (!namedEntityLookup && decision.query) query = decision.query;
         } catch {
           if (signal?.aborted) throw signal.reason ?? new Error('Chat request cancelled.');
           // A failed analyzer must not block ordinary chat.
@@ -138,7 +148,9 @@ export class ChatService {
           onActivity?.('reading');
           onActivity?.('analyzing_results');
           onActivity?.('verifying');
-          routedInput = { ...input, webSearchContext: results };
+          routedInput = results.length
+            ? { ...input, webSearchContext: results }
+            : { ...input, webSearchContext: [], webSearchUnavailable: true };
         } catch {
           if (signal?.aborted) throw signal.reason ?? new Error('Chat request cancelled.');
           // Continue with the model and tell it that live verification failed.
@@ -589,7 +601,7 @@ export class ChatService {
     if (input.webSearchMode === 'manual' && !input.webSearchContext?.length) {
       sections.push('The user explicitly requested live web search, but no usable search results were retrieved. Do not pretend to have verified current facts; answer from general knowledge only when appropriate and clearly state that live verification was unavailable.');
     }
-    if (input.webSearchUnavailable) sections.push('A requested web search could not be completed because the search provider failed. Do not fabricate current facts or citations. Say that live verification was unavailable, then offer a general answer only if it is safe and useful.');
+    if (input.webSearchUnavailable) sections.push('A requested web search did not return usable results. Do not fabricate current facts or citations. Clearly say that the search returned no usable results, then offer a general answer only if it is safe and useful.');
 
     if (input.personalization && Object.keys(input.personalization).length > 0) {
       const preferences = JSON.stringify(input.personalization).slice(0, 5000);

@@ -62,6 +62,11 @@ export class ChatRequestDto {
   developerModeEnabled?: boolean;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  developerSessionId?: string;
+
+  @IsOptional()
   @IsIn(['automatic', 'manual', 'disabled'])
   webSearchMode?: 'automatic' | 'manual' | 'disabled';
 

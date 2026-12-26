@@ -65,6 +65,8 @@ export class ChatController {
       response.write(`data: ${JSON.stringify({ type: 'activity', status: 'understanding' })}\n\n`);
       const stream = await this.chatService.openStream(body, abortController.signal, (status) => {
         if (!response.destroyed && !abortController.signal.aborted) response.write(`data: ${JSON.stringify({ type: 'activity', status })}\n\n`);
+      }, (event) => {
+        if (!response.destroyed && !abortController.signal.aborted) response.write(`data: ${JSON.stringify(event)}\n\n`);
       });
       let generated = false;
       for await (const delta of stream) {
