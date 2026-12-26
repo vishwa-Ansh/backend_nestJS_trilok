@@ -17,8 +17,8 @@ describe('DeveloperOrchestratorService', () => {
       .mockResolvedValueOnce(reply({ role: 'assistant', content: null, tool_calls: [{ id: 'call-1', function: { name: 'list_files', arguments: '{"path":".","limit":10}' } }] }))
       .mockResolvedValueOnce(reply({ role: 'assistant', content: 'I inspected the project files.' }));
     vi.stubGlobal('fetch', fetchMock);
-    const repository = { context: vi.fn().mockResolvedValue({ projectName: 'demo' }), listFiles: vi.fn().mockResolvedValue({ files: [{ path: 'src/main.ts', type: 'file' }] }) };
-    const service = new DeveloperOrchestratorService(repository as unknown as RepositoryToolsService, {} as DeveloperExecutionService, {} as DeveloperApprovalsService, {} as SearchService);
+    const repository = { withWorkspace: (_: unknown, callback: () => unknown) => callback(), context: vi.fn().mockResolvedValue({ projectName: 'demo' }), listFiles: vi.fn().mockResolvedValue({ files: [{ path: 'src/main.ts', type: 'file' }] }) };
+    const service = new DeveloperOrchestratorService(repository as unknown as RepositoryToolsService, {} as DeveloperExecutionService, {} as DeveloperApprovalsService, {} as SearchService, { begin: vi.fn().mockResolvedValue(undefined), record: vi.fn().mockResolvedValue(undefined) } as never);
     const input = { developerModeEnabled: true, webSearchMode: 'disabled', messages: [{ role: 'user', content: 'Inspect this project.' }] } as never;
     const events: unknown[] = [];
     const answer = await service.run(input, undefined, undefined, (event) => events.push(event));
@@ -36,7 +36,7 @@ describe('DeveloperOrchestratorService', () => {
     vi.stubEnv('CHAT_PROVIDER_MODEL', 'test-model');
     const fetchMock = vi.fn().mockResolvedValue(reply({ role: 'assistant', content: 'Done.' }));
     vi.stubGlobal('fetch', fetchMock);
-    const service = new DeveloperOrchestratorService({ context: vi.fn().mockResolvedValue({ projectName: 'demo' }) } as never, {} as never, {} as never, {} as never);
+    const service = new DeveloperOrchestratorService({ withWorkspace: (_: unknown, callback: () => unknown) => callback(), context: vi.fn().mockResolvedValue({ projectName: 'demo' }) } as never, {} as never, {} as never, {} as never, { begin: vi.fn().mockResolvedValue(undefined), record: vi.fn().mockResolvedValue(undefined) } as never);
     await service.run({ developerModeEnabled: true, webSearchMode: 'automatic', messages: [{ role: 'user', content: 'Review this task.' }] } as never);
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { tools: Array<{ function: { name: string } }> };
     expect(request.tools.some(({ function: tool }) => tool.name === 'web_search')).toBe(true);
@@ -50,8 +50,8 @@ describe('DeveloperOrchestratorService', () => {
       .mockResolvedValueOnce(reply({ role: 'assistant', content: null, tool_calls: toolCalls }))
       .mockResolvedValueOnce(reply({ role: 'assistant', content: 'I inspected all requested folders.' }));
     vi.stubGlobal('fetch', fetchMock);
-    const repository = { context: vi.fn().mockResolvedValue({ projectName: 'demo' }), listFiles: vi.fn().mockResolvedValue({ files: [] }) };
-    const service = new DeveloperOrchestratorService(repository as never, {} as never, {} as never, {} as never);
+    const repository = { withWorkspace: (_: unknown, callback: () => unknown) => callback(), context: vi.fn().mockResolvedValue({ projectName: 'demo' }), listFiles: vi.fn().mockResolvedValue({ files: [] }) };
+    const service = new DeveloperOrchestratorService(repository as never, {} as never, {} as never, {} as never, { begin: vi.fn().mockResolvedValue(undefined), record: vi.fn().mockResolvedValue(undefined) } as never);
     const answer = await service.run({ developerModeEnabled: true, webSearchMode: 'disabled', messages: [{ role: 'user', content: 'Inspect these folders.' }] } as never);
     expect(answer).toContain('inspected all requested folders');
     expect(repository.listFiles).toHaveBeenCalledTimes(7);

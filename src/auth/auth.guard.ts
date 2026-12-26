@@ -33,10 +33,7 @@ export class AuthGuard
         }
 
         try {
-            const decoded = jwt.verify(
-                token,
-                secret,
-            );
+            const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
 
             if (
                 !decoded ||
@@ -48,9 +45,9 @@ export class AuthGuard
                 );
             }
 
-            request.user = {
-                userId: Number(decoded.userId),
-            };
+            const userId = Number(decoded.userId);
+            if (!Number.isSafeInteger(userId) || userId < 1) throw new UnauthorizedException('Invalid session');
+            request.user = { userId };
 
             return true;
         } catch {

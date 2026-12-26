@@ -4,6 +4,7 @@ import { DeveloperApprovalsService } from './developer-approvals.service.js';
 import { DeveloperExecutionService } from './developer-execution.service.js';
 import { RepositoryToolsService, type DeveloperApprovalEvent, type DeveloperStreamEvent } from './repository-tools.service.js';
 import { SearchService } from '../search/search.service.js';
+import { DeveloperTaskHistoryService } from './developer-task-history.service.js';
 import type { ChatRequestDto } from '../chat/chat.dto.js';
 
 type ToolDefinition = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
@@ -11,6 +12,7 @@ type ToolCall = { id?: string; function?: { name?: string; arguments?: string } 
 type ProviderResponse = { choices?: Array<{ message?: { content?: unknown; tool_calls?: ToolCall[] } }> };
 type Activity = (state: string) => void;
 const MAX_TOOL_CALLS_PER_ROUND = 12;
+const MAX_TOOL_ROUNDS = 12;
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const string = (description: string, maxLength = 4000) => ({ type: 'string', description, maxLength });
@@ -37,9 +39,26 @@ export class DeveloperOrchestratorService {
     private readonly execution: DeveloperExecutionService,
     private readonly approvals: DeveloperApprovalsService,
     private readonly search: SearchService,
+    private readonly history: DeveloperTaskHistoryService,
   ) {}
 
   async run(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void) {
+    const taskId = input.developerTaskId?.trim() || randomUUID();
+    const sessionId = input.developerSessionId?.trim() || taskId;
+    await this.history.begin(taskId, sessionId, input.developerWorkspaceId);
+    const publish = async (eventType: string, values: Record<string, unknown> = {}) => this.history.record(taskId, eventType, values, (event) => emit?.(event as unknown as DeveloperStreamEvent));
+    await publish('task.started', { title: input.messages.at(-1)?.content.slice(0, 240) ?? 'Developer task' });
+    try {
+      const answer = await this.repository.withWorkspace(input.developerWorkspaceId?.trim(), () => this.runInWorkspace(input, signal, activity, emit, publish));
+      await publish('task.completed', { summary: answer.slice(0, 4000) });
+      return answer;
+    } catch (error) {
+      await publish(signal?.aborted ? 'task.cancelled' : 'task.failed', { error: error instanceof Error ? error.message : 'Developer task failed.' });
+      throw error;
+    }
+  }
+
+  private async runInWorkspace(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, publish?: (eventType: string, values?: Record<string, unknown>) => Promise<unknown>) {
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const model = this.resolveModel(input.model);
     if (!baseUrl || !model) throw new ServiceUnavailableException('The model provider is not configured.');
@@ -53,13 +72,20 @@ export class DeveloperOrchestratorService {
     const enabledTools = input.webSearchMode === 'disabled' ? TOOLS.filter(({ function: tool }) => tool.name !== 'web_search') : TOOLS;
     activity?.('planning');
 
-    for (let round = 0; round < 13; round += 1) {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
       if (signal?.aborted) throw signal.reason ?? new Error('Developer task cancelled.');
+      const finalSynthesisRound = round === MAX_TOOL_ROUNDS;
+      if (finalSynthesisRound) {
+        providerMessages.push({
+          role: 'user',
+          content: 'You have reached the repository tool-use limit. Do not request more tools. Give the best concise final response using only the tool results already available. State what is complete, what is incomplete, and any checks that were not run. Never claim an operation succeeded unless its tool result confirms it.',
+        });
+      }
       let response: Response;
       try {
         response = await fetch(this.resolveEndpoint(baseUrl), {
           method: 'POST', headers,
-          body: JSON.stringify({ model, messages: providerMessages, tools: enabledTools, tool_choice: 'auto', max_completion_tokens: this.getMaxTokens() }),
+          body: JSON.stringify({ model, messages: providerMessages, tools: finalSynthesisRound ? [] : enabledTools, tool_choice: finalSynthesisRound ? 'none' : 'auto', max_completion_tokens: this.getMaxTokens() }),
           signal: signal ? AbortSignal.any([AbortSignal.timeout(this.getTimeoutMs()), signal]) : AbortSignal.timeout(this.getTimeoutMs()),
         });
       } catch (error) {
@@ -77,7 +103,11 @@ export class DeveloperOrchestratorService {
         if (!answer) throw new BadGatewayException('The Developer agent returned an empty response.');
         return answer;
       }
-      if (round === 12) throw new BadGatewayException('The Developer agent reached its 12-step tool limit before producing a final answer. Try narrowing the task.');
+      if (finalSynthesisRound) {
+        const fallback = typeof assistant.content === 'string' ? assistant.content.trim() : '';
+        if (fallback) return fallback;
+        throw new BadGatewayException('The Developer agent could not produce a final response within its tool budget. Try narrowing the task.');
+      }
       for (const [index, call] of calls.entries()) {
         if (index >= MAX_TOOL_CALLS_PER_ROUND) {
           providerMessages.push({ role: 'tool', tool_call_id: call.id ?? `${call.function?.name ?? 'tool'}-${index}`, content: JSON.stringify({ ok: false, error: `This batch exceeded the ${MAX_TOOL_CALLS_PER_ROUND}-tool limit. Continue with fewer tool calls.` }) });
@@ -86,19 +116,34 @@ export class DeveloperOrchestratorService {
         if (signal?.aborted) throw signal.reason ?? new Error('Developer task cancelled.');
         const toolName = call.function?.name ?? '';
         activity?.(this.activityFor(toolName));
-        const result = await this.executeTool(toolName, call.function?.arguments ?? '{}', input, signal, activity, emit);
+        const activityId = randomUUID();
+        const title = this.titleFor(toolName, call.function?.arguments ?? '{}');
+        await publish?.('activity.started', { activityId, title, status: 'running' });
+        const startedAt = Date.now();
+        let result: unknown;
+        try { result = await this.executeTool(toolName, call.function?.arguments ?? '{}', input, signal, activity, emit, async (status, approval) => {
+          await publish?.(status === 'waiting_approval' ? 'activity.waiting_approval' : 'activity.running', { activityId, title, status, approval: approval.summary, path: approval.path });
+        }, async (command) => { await publish?.('command.started', { activityId, title, command }); }); }
+        catch (error) {
+          await publish?.(signal?.aborted ? 'activity.cancelled' : 'activity.failed', { activityId, title, durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : 'Operation failed.' });
+          throw error;
+        }
         const toolResult = result && typeof result === 'object' ? (result as { ok?: unknown; result?: unknown }).result : undefined;
         if (result && typeof result === 'object' && (result as { ok?: unknown }).ok === true && toolResult && typeof toolResult === 'object') {
           const change = toolResult as { changeId?: unknown; path?: unknown };
           if (typeof change.changeId === 'string' && typeof change.path === 'string') emit?.({ type: 'change_applied', changeId: change.changeId, operation: toolName, path: change.path });
+          if (typeof change.changeId === 'string' && typeof change.path === 'string') await publish?.('file.changed', { changeId: change.changeId, filePath: change.path, targetPath: (toolResult as { newPath?: unknown }).newPath, operation: toolName, additions: (toolResult as { addedLines?: unknown }).addedLines ?? 0, deletions: (toolResult as { removedLines?: unknown }).removedLines ?? 0 });
         }
+        const ok = Boolean(result && typeof result === 'object' && (result as { ok?: unknown }).ok === true);
+        const details = toolResult && typeof toolResult === 'object' && 'stdout' in toolResult ? { command: toolResult } : {};
+        await publish?.(ok ? 'activity.completed' : 'activity.failed', { activityId, title, status: ok ? 'completed' : 'failed', durationMs: Date.now() - startedAt, ...details, ...(!ok ? { error: result && typeof result === 'object' ? (result as { error?: unknown }).error : 'Operation failed.' } : {}) });
         providerMessages.push({ role: 'tool', tool_call_id: call.id ?? toolName, content: JSON.stringify(result).slice(0, 30_000) });
       }
     }
     throw new BadGatewayException('The Developer agent reached its 12-step tool limit before producing a final answer. Try narrowing the task.');
   }
 
-  private async executeTool(name: string, rawArguments: string, input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void) {
+  private async executeTool(name: string, rawArguments: string, input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, approvalStatus?: (status: 'waiting_approval' | 'running', event: Omit<DeveloperApprovalEvent, 'type' | 'requestId'>) => Promise<void>, onCommandStarted?: (command: { command: string; args: string[]; cwd: string }) => Promise<void>) {
     let args: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(rawArguments);
@@ -107,8 +152,10 @@ export class DeveloperOrchestratorService {
     } catch { return { ok: false, error: 'The model provided invalid tool arguments.' }; }
     const approve = async (event: Omit<DeveloperApprovalEvent, 'type' | 'requestId'>) => {
       activity?.('waiting_approval');
+      await approvalStatus?.('waiting_approval', event);
       const allowed = await this.approvals.request(event, signal, emit);
       if (allowed) {
+        await approvalStatus?.('running', event);
         activity?.(name === 'run_terminal' ? 'running_command' : name === 'run_tests' ? 'running_tests' : 'applying_changes');
         emit?.({ type: 'workspace_activity', label: event.path ? `Applying approved change to ${event.path}` : `Running approved command: ${event.summary}`, path: event.path });
       }
@@ -130,7 +177,11 @@ export class DeveloperOrchestratorService {
         case 'rename_file': return await this.repository.renameFile({ path: pathArg(), newPath: this.requiredString(args, 'newPath', 500) }, approve, sessionId);
         case 'undo_change': return await this.repository.undoChange({ changeId: typeof args.changeId === 'string' ? args.changeId : undefined }, approve, sessionId);
         case 'run_terminal':
-        case 'run_tests': return await this.execution.runTerminal({ command: this.requiredString(args, 'command', 100), args: this.stringArray(args.args, 40), cwd: typeof args.cwd === 'string' ? args.cwd : '.', timeoutMs: this.optionalInteger(args.timeoutMs, 1000, 180_000) }, approve, signal);
+        case 'run_tests': return await this.execution.runTerminal({ command: this.requiredString(args, 'command', 100), args: this.stringArray(args.args, 40), cwd: typeof args.cwd === 'string' ? args.cwd : '.', timeoutMs: this.optionalInteger(args.timeoutMs, 1000, 180_000) }, approve, signal, async (command) => {
+          await onCommandStarted?.(command);
+          await approvalStatus?.('running', { operation: name, summary: `Running ${command.command}`, path: command.cwd });
+          await emit?.({ type: 'workspace_activity', label: `Running ${command.command}`, path: command.cwd });
+        });
         case 'web_search': {
           if (input.webSearchMode === 'disabled') return { ok: false, error: 'Web search is disabled for this request.' };
           const query = this.requiredString(args, 'query', 300);
@@ -146,6 +197,13 @@ export class DeveloperOrchestratorService {
       if (signal?.aborted) throw signal.reason ?? error;
       return { ok: false, error: error instanceof Error ? error.message : 'The developer tool failed.' };
     }
+  }
+
+  private titleFor(tool: string, rawArguments: string) {
+    const titles: Record<string, string> = { get_project_structure: 'Inspecting project structure', list_files: 'Listing project files', read_file: 'Reading source file', search_files: 'Searching code', create_file: 'Creating file', edit_file: 'Editing file', delete_file: 'Deleting file', rename_file: 'Renaming file', undo_change: 'Undoing file change', run_terminal: 'Running command', run_tests: 'Running tests', web_search: 'Searching documentation' };
+    let detail = '';
+    try { const args = JSON.parse(rawArguments) as Record<string, unknown>; detail = typeof args.path === 'string' ? `: ${args.path.slice(0, 180)}` : typeof args.command === 'string' ? `: ${args.command.slice(0, 80)}` : ''; } catch { /* Keep the generic title. */ }
+    return `${titles[tool] ?? 'Analyzing task'}${detail}`;
   }
 
   private async buildInstructions(input: ChatRequestDto) {

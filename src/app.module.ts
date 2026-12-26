@@ -13,9 +13,10 @@ import { PrismaService } from './prisma/prisma.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SearchModule } from './search/search.module.js';
 import { HealthController } from './health.controller.js';
+import { ProjectsModule } from './projects/projects.module.js';
 
 @Module({
-  imports: [AuthModule, UsersModule, ConversationsModule, ChatModule, SearchModule, ModelsModule, FilesModule, VectorModule, AgentEngineModule, PrismaModule],
+  imports: [AuthModule, UsersModule, ConversationsModule, ProjectsModule, ChatModule, SearchModule, ModelsModule, FilesModule, VectorModule, AgentEngineModule, PrismaModule],
   controllers: [AppController, HealthController],
   providers: [AppService, PrismaService],
 })

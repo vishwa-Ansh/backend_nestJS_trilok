@@ -1,0 +1,44 @@
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class ConversationMessageDto {
+  @IsIn(['user', 'assistant'])
+  role!: 'user' | 'assistant';
+
+  @IsString()
+  @MaxLength(20_000)
+  content!: string;
+}
+
+export class CreateConversationDto {
+  @IsString()
+  @MaxLength(160)
+  title!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => ConversationMessageDto)
+  messages?: ConversationMessageDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  projectId?: string;
+}
+
+export class UpdateConversationDto {
+  @IsString()
+  @MaxLength(160)
+  title!: string;
+}
+
+export class AppendConversationMessageDto extends ConversationMessageDto {}
+
+export class MoveConversationProjectDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  projectId!: string | null;
+}

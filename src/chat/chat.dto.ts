@@ -6,8 +6,10 @@ import {
   IsIn,
   IsObject,
   IsOptional,
+  Matches,
   IsString,
   IsUrl,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -65,9 +67,32 @@ export class ChatProjectContextDto {
   @IsString()
   @MaxLength(5000)
   instructions?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => ChatProjectDocumentContextDto)
+  documents?: ChatProjectDocumentContextDto[];
+}
+
+export class ChatProjectDocumentContextDto {
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsString()
+  @MaxLength(40_000)
+  content!: string;
 }
 
 export class ChatRequestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  @Matches(/^[1-9]\d{0,9}$/)
+  conversationId?: string;
+
   @IsOptional()
   @IsBoolean()
   developerModeEnabled?: boolean;
@@ -76,6 +101,14 @@ export class ChatRequestDto {
   @IsString()
   @MaxLength(80)
   developerSessionId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  developerTaskId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  developerWorkspaceId?: string;
 
   @IsOptional()
   @IsIn(['automatic', 'manual', 'disabled'])

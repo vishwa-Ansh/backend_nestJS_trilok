@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -20,6 +21,7 @@ export type DeveloperToolResult = { ok: boolean; result?: unknown; error?: strin
 type ChangeRecord = {
   id: string;
   sessionId: string;
+  workspaceRoot: string;
   operation: 'create_file' | 'edit_file' | 'delete_file' | 'rename_file';
   path: string;
   targetPath?: string;
@@ -34,24 +36,46 @@ const TEXT_EXTENSIONS = new Set(['.c', '.cc', '.cpp', '.cs', '.css', '.go', '.h'
 const MAX_FILE_BYTES = 100_000;
 
 @Injectable()
-export class RepositoryToolsService {
+export class RepositoryToolsService implements OnModuleInit {
   private readonly changes: ChangeRecord[] = [];
-  private selectedWorkspaceRoot: string | null = null;
+  private readonly workspaceRoots = new Map<string, { root: string; lastUsed: number }>();
+  private readonly workspaceContext = new AsyncLocalStorage<string>();
+  private readonly changeHistoryFile = resolve(process.env.UGRONITH_CHANGE_HISTORY_FILE?.trim() || resolve(process.cwd(), '.ugronith', 'file-changes.json'));
+  private changePersistence: Promise<void> = Promise.resolve();
 
-  async context() {
-    const root = await this.getRoot();
-    return { available: true, projectName: basename(root), connectionType: this.selectedWorkspaceRoot ? 'vscode' : 'backend', root: '.', tools: ['list_files', 'read_file', 'search_files', 'get_project_structure', 'create_file', 'edit_file', 'delete_file', 'rename_file', 'undo_change'] };
+  async onModuleInit() {
+    try {
+      const saved = JSON.parse(await readFile(this.changeHistoryFile, 'utf8')) as unknown;
+      if (Array.isArray(saved)) this.changes.push(...saved.filter((item): item is ChangeRecord => this.isChangeRecord(item)).slice(-100));
+    } catch { /* No history exists on first run or the saved file was incomplete. */ }
   }
 
-  async selectWorkspaceRoot(path: string) {
+  async context(sessionId?: string) {
+    return this.withWorkspace(sessionId, async () => {
+      const root = await this.getRoot();
+      return { available: true, projectName: basename(root), connectionType: this.workspaceContext.getStore() || this.workspaceRoots.has('default') ? 'vscode' : 'backend', root: '.', tools: ['list_files', 'read_file', 'search_files', 'get_project_structure', 'create_file', 'edit_file', 'delete_file', 'rename_file', 'undo_change'] };
+    });
+  }
+
+  async selectWorkspaceRoot(path: string, sessionId = 'default') {
     let root: string;
     try { root = await realpath(resolve(path)); }
     catch { throw new BadRequestException('The selected VS Code workspace directory could not be opened.'); }
     if (!(await stat(root)).isDirectory()) throw new BadRequestException('The selected VS Code workspace path is not a directory.');
-    const previousRoot = await this.getRoot();
-    if (previousRoot !== root) this.changes.length = 0;
-    this.selectedWorkspaceRoot = root;
+    this.workspaceRoots.set(sessionId, { root, lastUsed: Date.now() });
+    if (this.workspaceRoots.size > 32) {
+      const oldest = [...this.workspaceRoots.entries()].filter(([id]) => id !== 'default').sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
+      if (oldest) this.workspaceRoots.delete(oldest[0]);
+    }
     return { available: true, projectName: basename(root), root: '.' };
+  }
+
+  async withWorkspace<T>(sessionId: string | undefined, operation: () => Promise<T>): Promise<T> {
+    if (!sessionId) return operation();
+    const workspace = this.workspaceRoots.get(sessionId);
+    if (!workspace) throw new BadRequestException('This VS Code window is not connected to a workspace. Connect the current workspace and retry.');
+    workspace.lastUsed = Date.now();
+    return this.workspaceContext.run(workspace.root, operation);
   }
 
   async resolveDirectory(input: string) {
@@ -61,7 +85,22 @@ export class RepositoryToolsService {
   }
 
   recentChanges(sessionId = 'default') {
-    return this.changes.filter((change) => change.sessionId === sessionId).slice(-20).map(({ id, operation, path, targetPath, createdAt }) => ({ id, operation, path, targetPath, createdAt }));
+    const root = this.rootPath();
+    return this.changes.filter((change) => change.sessionId === sessionId && change.workspaceRoot === root).slice(-20).map((change) => ({
+      id: change.id,
+      operation: change.operation,
+      path: change.path,
+      targetPath: change.targetPath,
+      createdAt: change.createdAt,
+      ...this.countLineChanges(change.before, change.after),
+    }));
+  }
+
+  changeDetails(changeId: string, sessionId: string) {
+    const root = this.rootPath();
+    const change = this.changes.find((item) => item.id === changeId && item.sessionId === sessionId && item.workspaceRoot === root);
+    if (!change) throw new NotFoundException('This file change is no longer available in the Developer session.');
+    return { id: change.id, operation: change.operation, path: change.path, targetPath: change.targetPath, before: change.before ?? '', after: change.after ?? '' };
   }
 
   async listFiles(input: { path?: string; limit?: number; recursive?: boolean }) {
@@ -137,8 +176,8 @@ export class RepositoryToolsService {
     if (!await approve({ type: 'approval_required', requestId: randomUUID(), operation: 'create_file', summary: `Create ${rel}`, diff, path: rel })) return { ok: false, error: 'The user denied this file creation.' };
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, input.content, { encoding: 'utf8', flag: 'wx' });
-    const change = this.record({ operation: 'create_file', path: rel, before: null, after: input.content, expectedCurrentHash: this.hash(input.content) }, sessionId);
-    return { ok: true, result: { path: rel, created: true, changeId: change.id } };
+    const change = await this.record({ operation: 'create_file', path: rel, before: null, after: input.content, expectedCurrentHash: this.hash(input.content) }, sessionId);
+    return { ok: true, result: { path: rel, created: true, changeId: change.id, ...this.countLineChanges(null, input.content) } };
   }
 
   async editFile(input: { path: string; oldText: string; newText: string; replaceAll?: boolean }, approve: (event: DeveloperApprovalEvent) => Promise<boolean>, sessionId = 'default') {
@@ -154,8 +193,8 @@ export class RepositoryToolsService {
     const diff = this.makeDiff(rel, oldContent, newContent);
     if (!await approve({ type: 'approval_required', requestId: randomUUID(), operation: 'edit_file', summary: `Edit ${rel}`, diff, path: rel })) return { ok: false, error: 'The user denied this file edit.' };
     await writeFile(path, newContent, 'utf8');
-    const change = this.record({ operation: 'edit_file', path: rel, before: oldContent, after: newContent, expectedCurrentHash: this.hash(newContent) }, sessionId);
-    return { ok: true, result: { path: rel, modified: true, changeId: change.id } };
+    const change = await this.record({ operation: 'edit_file', path: rel, before: oldContent, after: newContent, expectedCurrentHash: this.hash(newContent) }, sessionId);
+    return { ok: true, result: { path: rel, modified: true, changeId: change.id, ...this.countLineChanges(oldContent, newContent) } };
   }
 
   async deleteFile(input: { path: string }, approve: (event: DeveloperApprovalEvent) => Promise<boolean>, sessionId = 'default') {
@@ -164,8 +203,8 @@ export class RepositoryToolsService {
     const rel = this.relativePath(path);
     if (!await approve({ type: 'approval_required', requestId: randomUUID(), operation: 'delete_file', summary: `Delete ${rel}`, diff: this.makeDiff(rel, oldContent, ''), path: rel })) return { ok: false, error: 'The user denied this file deletion.' };
     await unlink(path);
-    const change = this.record({ operation: 'delete_file', path: rel, before: oldContent, after: null, expectedCurrentHash: null }, sessionId);
-    return { ok: true, result: { path: rel, deleted: true, changeId: change.id } };
+    const change = await this.record({ operation: 'delete_file', path: rel, before: oldContent, after: null, expectedCurrentHash: null }, sessionId);
+    return { ok: true, result: { path: rel, deleted: true, changeId: change.id, ...this.countLineChanges(oldContent, null) } };
   }
 
   async renameFile(input: { path: string; newPath: string }, approve: (event: DeveloperApprovalEvent) => Promise<boolean>, sessionId = 'default') {
@@ -177,8 +216,8 @@ export class RepositoryToolsService {
     if (!await approve({ type: 'approval_required', requestId: randomUUID(), operation: 'rename_file', summary: `Rename ${oldRel} to ${newRel}`, diff: this.makeDiff(oldRel, content, `Renamed to ${newRel}`), path: oldRel })) return { ok: false, error: 'The user denied this file rename.' };
     await mkdir(dirname(to), { recursive: true });
     await rename(from, to);
-    const change = this.record({ operation: 'rename_file', path: oldRel, targetPath: newRel, before: content, after: content, expectedCurrentHash: this.hash(content) }, sessionId);
-    return { ok: true, result: { path: oldRel, newPath: newRel, renamed: true, changeId: change.id } };
+    const change = await this.record({ operation: 'rename_file', path: oldRel, targetPath: newRel, before: content, after: content, expectedCurrentHash: this.hash(content) }, sessionId);
+    return { ok: true, result: { path: oldRel, newPath: newRel, renamed: true, changeId: change.id, addedLines: this.countLineChanges(null, content).addedLines, removedLines: this.countLineChanges(content, null).removedLines } };
   }
 
   async undoChange(input: { changeId?: string }, approve: (event: DeveloperApprovalEvent) => Promise<boolean>, sessionId = 'default') {
@@ -209,7 +248,45 @@ export class RepositoryToolsService {
       await rename(target, path);
     }
     this.changes.splice(this.changes.indexOf(change), 1);
+    await this.persistChanges();
     return { ok: true, result: { undone: change.id, changeId: change.id, operation: change.operation, path: change.path } };
+  }
+
+  async undoTask(changeIds: string[], approve: (event: DeveloperApprovalEvent) => Promise<boolean>, sessionId: string) {
+    if (!changeIds.length || changeIds.length > 100 || new Set(changeIds).size !== changeIds.length) throw new BadRequestException('Select between 1 and 100 unique changes to undo.');
+    const selected = changeIds.map((id) => this.changes.find((change) => change.id === id && change.sessionId === sessionId && change.workspaceRoot === this.rootPath()));
+    if (selected.some((change) => !change)) throw new NotFoundException('One or more task changes are no longer available in this workspace.');
+    const changes = selected as ChangeRecord[];
+    const virtualFiles = new Map<string, string | null>();
+    const currentContent = async (path: string) => {
+      if (virtualFiles.has(path)) return virtualFiles.get(path) ?? null;
+      try { const value = await readFile(path, 'utf8'); virtualFiles.set(path, value); return value; }
+      catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') { virtualFiles.set(path, null); return null; } throw error; }
+    };
+    for (const change of [...changes].reverse()) {
+      const path = await this.safePath(change.path, false);
+      const current = await currentContent(path);
+      if (change.operation === 'create_file' || change.operation === 'edit_file') {
+        if (current === null || this.hash(current) !== change.expectedCurrentHash) throw new BadRequestException(`Task undo stopped because ${change.path} has newer or missing content.`);
+        virtualFiles.set(path, change.before);
+      } else if (change.operation === 'delete_file') {
+        if (current !== null) throw new BadRequestException(`Task undo stopped because ${change.path} now exists.`);
+        virtualFiles.set(path, change.before);
+      } else if (change.targetPath) {
+        const target = await this.safePath(change.targetPath, false);
+        const targetContent = await currentContent(target);
+        if (targetContent === null || this.hash(targetContent) !== change.expectedCurrentHash || current !== null) throw new BadRequestException(`Task undo stopped because ${change.path} or ${change.targetPath} changed.`);
+        virtualFiles.set(target, null);
+        virtualFiles.set(path, change.before);
+      }
+    }
+    const results = [];
+    for (const change of [...changes].reverse()) {
+      const result = await this.undoChange({ changeId: change.id }, approve, sessionId);
+      if (!result.ok) throw new BadRequestException(result.error ?? 'A task change could not be undone.');
+      results.push(result.result);
+    }
+    return { ok: true, result: { undone: results } };
   }
 
   private async safePath(input: string, mustExist: boolean) {
@@ -242,7 +319,7 @@ export class RepositoryToolsService {
   }
 
   private async getRoot() {
-    const configured = this.selectedWorkspaceRoot ?? (process.env.DEVELOPER_WORKSPACE_ROOT?.trim() || process.cwd());
+    const configured = this.rootPath();
     return realpath(resolve(configured));
   }
 
@@ -256,10 +333,64 @@ export class RepositoryToolsService {
   }
 
   private relativePath(path: string) { return relative(this.rootPath(), path).split(sep).join('/'); }
-  private rootPath() { return resolve(this.selectedWorkspaceRoot ?? (process.env.DEVELOPER_WORKSPACE_ROOT?.trim() || process.cwd())); }
+  private rootPath() { return resolve(this.workspaceContext.getStore() ?? this.workspaceRoots.get('default')?.root ?? (process.env.DEVELOPER_WORKSPACE_ROOT?.trim() || process.cwd())); }
   private validateContent(content: string) { if (content.length > MAX_FILE_BYTES) throw new BadRequestException(`Generated files are limited to ${MAX_FILE_BYTES} bytes.`); }
   private hash(content: string) { return createHash('sha256').update(content).digest('hex'); }
-  private record(value: Omit<ChangeRecord, 'id' | 'createdAt' | 'sessionId'>, sessionId: string) { const change = { ...value, sessionId, id: randomUUID(), createdAt: new Date().toISOString() }; this.changes.push(change); if (this.changes.length > 100) this.changes.shift(); return change; }
+  private countLineChanges(before: string | null, after: string | null) {
+    const lines = (content: string | null) => {
+      if (content === null || content.length === 0) return [];
+      const result = content.split(/\r?\n/);
+      if (result.at(-1) === '') result.pop();
+      return result;
+    };
+    const oldLines = lines(before);
+    const newLines = lines(after);
+    if (before === null) return { addedLines: newLines.length, removedLines: 0 };
+    if (after === null) return { addedLines: 0, removedLines: oldLines.length };
+    const oldCount = oldLines.length;
+    const newCount = newLines.length;
+    const width = newCount + 1;
+    if (oldCount * newCount > 250_000) {
+      let prefix = 0;
+      while (prefix < oldCount && prefix < newCount && oldLines[prefix] === newLines[prefix]) prefix += 1;
+      let suffix = 0;
+      while (suffix < oldCount - prefix && suffix < newCount - prefix && oldLines[oldCount - suffix - 1] === newLines[newCount - suffix - 1]) suffix += 1;
+      return { addedLines: newCount - prefix - suffix, removedLines: oldCount - prefix - suffix };
+    }
+    let previous = new Uint32Array(width);
+    for (let i = 1; i <= oldCount; i += 1) {
+      const current = new Uint32Array(width);
+      for (let j = 1; j <= newCount; j += 1) {
+        current[j] = oldLines[i - 1] === newLines[j - 1] ? previous[j - 1] + 1 : Math.max(previous[j], current[j - 1]);
+      }
+      previous = current;
+    }
+    const unchanged = previous[newCount] ?? 0;
+    return { addedLines: newCount - unchanged, removedLines: oldCount - unchanged };
+  }
+  private async record(value: Omit<ChangeRecord, 'id' | 'createdAt' | 'sessionId' | 'workspaceRoot'>, sessionId: string) {
+    const change = { ...value, sessionId, workspaceRoot: this.rootPath(), id: randomUUID(), createdAt: new Date().toISOString() };
+    this.changes.push(change);
+    if (this.changes.length > 100) this.changes.shift();
+    await this.persistChanges();
+    return change;
+  }
+
+  private async persistChanges() {
+    this.changePersistence = this.changePersistence.catch(() => undefined).then(async () => {
+      await mkdir(dirname(this.changeHistoryFile), { recursive: true });
+      const temporary = `${this.changeHistoryFile}.${process.pid}.${randomUUID()}.tmp`;
+      await writeFile(temporary, JSON.stringify(this.changes), { encoding: 'utf8', mode: 0o600 });
+      await rename(temporary, this.changeHistoryFile);
+    });
+    await this.changePersistence;
+  }
+
+  private isChangeRecord(value: unknown): value is ChangeRecord {
+    if (!value || typeof value !== 'object') return false;
+    const item = value as Partial<ChangeRecord>;
+    return typeof item.id === 'string' && typeof item.sessionId === 'string' && typeof item.workspaceRoot === 'string' && typeof item.path === 'string' && typeof item.operation === 'string' && ['create_file', 'edit_file', 'delete_file', 'rename_file'].includes(item.operation) && (item.before === null || typeof item.before === 'string') && (item.after === null || typeof item.after === 'string') && (item.expectedCurrentHash === null || typeof item.expectedCurrentHash === 'string') && typeof item.createdAt === 'string';
+  }
 
   private makeDiff(path: string, before: string, after: string) {
     const oldLines = before.split('\n'); const newLines = after.split('\n');

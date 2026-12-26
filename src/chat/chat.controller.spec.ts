@@ -2,6 +2,9 @@ import type { Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatController } from './chat.controller.js';
 import type { ChatService } from './chat.service.js';
+import type { ConversationsService } from '../conversations/conversations.service.js';
+
+const conversations = { appendMessage: vi.fn() } as unknown as ConversationsService;
 
 function responseHarness(onWrite?: (chunk: string, close: () => void) => void) {
   let closeHandler = () => {};
@@ -25,10 +28,10 @@ function responseHarness(onWrite?: (chunk: string, close: () => void) => void) {
 describe('ChatController SSE lifecycle', () => {
   it('emits activity, generating, token, and done events for a streamed response', async () => {
     const chatService = { openStream: vi.fn(async () => (async function* () { yield 'Hello'; yield ' world'; })()) } as unknown as ChatService;
-    const controller = new ChatController(chatService);
+    const controller = new ChatController(chatService, conversations);
     const harness = responseHarness();
 
-    await controller.complete({} as never, harness.response);
+    await controller.complete({} as never, {} as never, harness.response);
 
     const frames = harness.chunks.filter((chunk) => chunk.startsWith('data: {')).map((chunk) => JSON.parse(chunk.slice(6).trim()) as Record<string, unknown>);
     expect(frames).toEqual([
@@ -44,10 +47,10 @@ describe('ChatController SSE lifecycle', () => {
 
   it('reports provider failures through an SSE error event', async () => {
     const chatService = { openStream: vi.fn().mockRejectedValue(new Error('Provider unavailable')) } as unknown as ChatService;
-    const controller = new ChatController(chatService);
+    const controller = new ChatController(chatService, conversations);
     const harness = responseHarness();
 
-    await controller.complete({} as never, harness.response);
+    await controller.complete({} as never, {} as never, harness.response);
 
     const errorFrame = harness.chunks.find((chunk) => chunk.includes('"type":"error"'));
     expect(errorFrame).toBeDefined();
@@ -64,10 +67,10 @@ describe('ChatController SSE lifecycle', () => {
         for (let index = 0; index < tokenCount; index += 1) yield `part-${index} `;
       })()),
     } as unknown as ChatService;
-    const controller = new ChatController(chatService);
+    const controller = new ChatController(chatService, conversations);
     const harness = responseHarness();
 
-    await controller.complete({} as never, harness.response);
+    await controller.complete({} as never, {} as never, harness.response);
 
     const tokens = harness.chunks.filter((chunk) => chunk.includes('"type":"token"')).map((chunk) => JSON.parse(chunk.slice(6).trim()) as { content: string });
     expect(tokens).toHaveLength(tokenCount);
@@ -84,12 +87,12 @@ describe('ChatController SSE lifecycle', () => {
         return (async function* () { yield content; })();
       }),
     } as unknown as ChatService;
-    const controller = new ChatController(chatService);
+    const controller = new ChatController(chatService, conversations);
     const first = responseHarness();
     const second = responseHarness();
 
-    await controller.complete({} as never, first.response);
-    await controller.complete({} as never, second.response);
+    await controller.complete({} as never, {} as never, first.response);
+    await controller.complete({} as never, {} as never, second.response);
 
     expect(signals).toHaveLength(2);
     expect(signals[0]).not.toBe(signals[1]);
@@ -108,9 +111,9 @@ describe('ChatController SSE lifecycle', () => {
     const harness = responseHarness((chunk) => {
       if (chunk.includes('"type":"token"')) harness.close();
     });
-    const controller = new ChatController(chatService);
+    const controller = new ChatController(chatService, conversations);
 
-    await controller.complete({} as never, harness.response);
+    await controller.complete({} as never, {} as never, harness.response);
 
     expect(serviceSignal?.aborted).toBe(true);
     expect(harness.chunks.filter((chunk) => chunk.includes('"type":"token"'))).toHaveLength(1);
