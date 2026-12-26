@@ -49,7 +49,11 @@ describe('ChatController SSE lifecycle', () => {
 
     await controller.complete({} as never, harness.response);
 
-    expect(harness.chunks).toContain('data: {"type":"error","message":"Provider unavailable","error":"Provider unavailable"}\n\n');
+    const errorFrame = harness.chunks.find((chunk) => chunk.includes('"type":"error"'));
+    expect(errorFrame).toBeDefined();
+    expect(errorFrame).toContain('"code":"INTERNAL_ERROR"');
+    expect(errorFrame).toContain('The service could not complete this request. Please try again.');
+    expect(errorFrame).not.toContain('Provider unavailable');
     expect(harness.chunks.some((chunk) => chunk.includes('"type":"done"'))).toBe(false);
   });
 

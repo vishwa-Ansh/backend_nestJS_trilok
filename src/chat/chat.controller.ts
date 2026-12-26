@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ChatRequestDto, ChatToolsRequestDto } from './chat.dto.js';
 import { ChatService } from './chat.service.js';
+import { writeSse, writeSseError } from '../common/sse.js';
 
 @Controller('chat')
 export class ChatController {
@@ -38,12 +39,11 @@ export class ChatController {
     try {
       for await (const event of stream) {
         if (response.destroyed) break;
-        response.write(`data: ${JSON.stringify(event)}\n\n`);
+        await writeSse(response, event);
       }
-      if (!response.destroyed) response.write('data: [DONE]\n\n');
+      if (!response.destroyed) await writeSse(response, '[DONE]');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'The code workflow failed.';
-      if (!response.destroyed) response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      if (!response.destroyed) await writeSseError(response, error);
     } finally { response.end(); }
   }
 
@@ -62,29 +62,28 @@ export class ChatController {
     response.flushHeaders();
 
     try {
-      response.write(`data: ${JSON.stringify({ type: 'activity', status: 'understanding' })}\n\n`);
+      await writeSse(response, { type: 'activity', status: 'understanding' });
       const stream = await this.chatService.openStream(body, abortController.signal, (status) => {
-        if (!response.destroyed && !abortController.signal.aborted) response.write(`data: ${JSON.stringify({ type: 'activity', status })}\n\n`);
+        if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, { type: 'activity', status }).catch(() => abortController.abort());
       }, (event) => {
-        if (!response.destroyed && !abortController.signal.aborted) response.write(`data: ${JSON.stringify(event)}\n\n`);
+        if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, event).catch(() => abortController.abort());
       });
       let generated = false;
       for await (const delta of stream) {
         if (response.destroyed || abortController.signal.aborted) break;
         if (!generated) {
           generated = true;
-          response.write(`data: ${JSON.stringify({ type: 'status', status: 'generating' })}\n\n`);
+          await writeSse(response, { type: 'status', status: 'generating' });
         }
-        response.write(`data: ${JSON.stringify({ type: 'token', content: delta, delta })}\n\n`);
+        await writeSse(response, { type: 'token', content: delta, delta });
       }
       if (!response.destroyed && !abortController.signal.aborted) {
-        response.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
-        response.write('data: [DONE]\n\n');
+        await writeSse(response, { type: 'done' });
+        await writeSse(response, '[DONE]');
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'The model stream failed.';
       if (!response.destroyed && !abortController.signal.aborted) {
-        response.write(`data: ${JSON.stringify({ type: 'error', message, error: message })}\n\n`);
+        await writeSseError(response, error);
       }
     } finally {
       response.end();

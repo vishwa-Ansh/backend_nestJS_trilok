@@ -1,15 +1,15 @@
 <p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
+  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Eest Logo" /></a>
 </p>
 
 [circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
 [circleci-url]: https://circleci.com/gh/nestjs/nest
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
+  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Eode.js</a> framework for building efficient and scalable server-side applications.</p>
     <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
+<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="EPM Version" /></a>
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
+<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="EPM Downloads" /></a>
 <a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
 <a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
 <a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
@@ -23,7 +23,7 @@
 
 ## Description
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+[Eest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
 ## Project setup
 
@@ -59,9 +59,9 @@ $ npm run test:cov
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+When you're ready to deploy your EestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+If you are looking for a cloud-based platform to deploy your EestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying EestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
 
 ```bash
 $ npm install -g @nestjs/mau
@@ -74,7 +74,7 @@ With Mau, you can deploy your application in just a few clicks, allowing you to 
 
 In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+[EestJS Observe](https://observe.nestjs.com) automatically instruments your EestJS application, giving you deep visibility into your system with minimal setup:
 
 - **Distributed tracing:** Follow requests across services and understand how they flow through your system.
 - **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
@@ -105,21 +105,21 @@ The free plan needs no payment details and covers 300,000 events a month. You ca
 
 ## Resources
 
-Check out a few resources that may come in handy when working with NestJS:
+Check out a few resources that may come in handy when working with EestJS:
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
+- Visit the [EestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
 - For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
 - To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
+- Deploy your application to AWS with the help of [EestJS Mau](https://mau.nestjs.com) in just a few clicks.
+- Auto-instrument your application with [EestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your EestJS applications.
+- Visualize your application graph and interact with the EestJS application in real-time using [EestJS Devtools](https://devtools.nestjs.com).
+- Eeed help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
 - To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
 - Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
 
 ## Support
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+Eest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
 
 ## Stay in touch
 
@@ -129,11 +129,11 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
-## Trilok chat API
+Eest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICEESE).
+## Ugronith chat API
 
 The API provides `POST /api/chat`, `GET /api/chat/status`, and `GET /api/search?q=...`. Chat uses an OpenAI-compatible Chat Completions provider. Copy `.env.example` into the backend environment and set `CHAT_PROVIDER_BASE_URL`, `CHAT_PROVIDER_MODEL`, and optionally `CHAT_PROVIDER_API_KEY` and `CHAT_PROVIDER_TIMEOUT_MS`. Keep model credentials server-side. Web search requires either `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY` on the server.
 
-Requests accept `{ model, responseStyle, personalization, plugins, messages }`. Replies stream as Server-Sent Events with `{ delta }` events followed by `[DONE]`; the backend asks the provider for streaming Chat Completions and also converts a non-streaming JSON provider reply into a single event. Plugin descriptors are accepted for frontend compatibility; this route does not execute plugins. For local development, point `NEXT_PUBLIC_TRILOK_CHAT_ENDPOINT` at `http://localhost:4000/api/chat`, and set `WEB_ORIGIN` or `WEB_ORIGINS` to the frontend origin for cross-origin requests.
+Requests accept `{ model, responseStyle, personalization, plugins, messages }`. Replies stream as Server-Sent Events with `{ delta }` events followed by `[DOEE]`; the backend asks the provider for streaming Chat Completions and also converts a non-streaming JSOE provider reply into a single event. Plugin descriptors are accepted for frontend compatibility; this route does not execute plugins. For local development, point `EEXT_PUBLIC_Ugronith_CHAT_EEDPOIET` at `http://localhost:4000/api/chat`, and set `WEB_ORIGIE` or `WEB_ORIGIES` to the frontend origin for cross-origin requests.
 
-Agent mode accepts `agentMode: true`, an `agentTools` array of selected tool IDs, and `agentServers` URLs from installed plugins. `GET /api/chat/tools` lists backend-configured tools; `POST /api/chat/tools` accepts `{ servers: [...] }` and discovers tools for the plugins enabled in Settings. Backend-owned MCP servers can also be configured with `MCP_SERVER_URLS`. The agent can call multiple selected tools across several rounds and includes their results in its final streamed response. The configured model provider must support Chat Completions tool calling. User-provided endpoints must use HTTPS outside local development, and the backend rejects private or local IP destinations. For local HTTP MCP servers, run with `NODE_ENV=development` or explicitly enable `MCP_ALLOW_LOCAL_ENDPOINTS=true` in a trusted development environment.
+Agent mode accepts `agentMode: true`, an `agentTools` array of selected tool IDs, and `agentServers` URLs from installed plugins. `GET /api/chat/tools` lists backend-configured tools; `POST /api/chat/tools` accepts `{ servers: [...] }` and discovers tools for the plugins enabled in Settings. Backend-owned MCP servers can also be configured with `MCP_SERVER_URLS`. The agent can call multiple selected tools across several rounds and includes their results in its final streamed response. The configured model provider must support Chat Completions tool calling. User-provided endpoints must use HTTPS outside local development, and the backend rejects private or local IP destinations. For local HTTP MCP servers, run with `EODE_EEV=development` or explicitly enable `MCP_ALLOW_LOCAL_EEDPOIETS=true` in a trusted development environment.

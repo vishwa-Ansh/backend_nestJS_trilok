@@ -276,7 +276,7 @@ export class ChatService {
       if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new ServiceUnavailableException('MCP server URLs must use HTTP(S) and must not contain credentials.');
       await this.assertPublicMcpHost(parsed);
       const session: McpSession = { url, headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } };
-      const initialized = await this.mcpRequest(session, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'trilok-agent', version: '1.0.0' } }, false, signal) as { protocolVersion?: string } | undefined;
+      const initialized = await this.mcpRequest(session, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'Ugronith-agent', version: '1.0.0' } }, false, signal) as { protocolVersion?: string } | undefined;
       session.protocolVersion = initialized?.protocolVersion;
       await this.mcpRequest(session, 'notifications/initialized', undefined, true, signal);
       const listed = await this.mcpRequest(session, 'tools/list', {}, false, signal) as { tools?: Array<{ name?: string; description?: string; inputSchema?: Record<string, unknown> }> };
@@ -545,10 +545,10 @@ export class ChatService {
 
   private resolveModel(requestedModel?: string, configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim()) {
     const aliases: Record<string, string | undefined> = {
-      trilok: process.env.CHAT_MODEL_TRILOK,
-      'trilok-reasoning': process.env.CHAT_MODEL_REASONING,
-      'trilok-code': process.env.CHAT_MODEL_CODE,
-      'trilok-fast': process.env.CHAT_MODEL_FAST,
+      ugronith: process.env.CHAT_MODEL_UGRONITH ?? process.env.CHAT_MODEL_TRILOK,
+      'ugronith-reasoning': process.env.CHAT_MODEL_REASONING,
+      'ugronith-code': process.env.CHAT_MODEL_CODE,
+      'ugronith-fast': process.env.CHAT_MODEL_FAST,
     };
     const requested = requestedModel?.trim();
     const alias = requested ? aliases[requested]?.trim() : undefined;
@@ -577,7 +577,7 @@ export class ChatService {
       detailed: 'Give a thorough, well-structured answer with useful steps and context.',
     }[style];
     const sections = [
-      'You are Trilok, a helpful AI assistant. Answer the user accurately and clearly.',
+      'You are Ugronith, a helpful AI assistant. Answer the user accurately and clearly.',
       styleGuidance,
       ...(input.voiceConversation ? [] : ['Format answers with Markdown. Put every code example in a fenced code block with its language name, and keep explanations outside the code block.']),
       'When asked for code or a website, provide the complete requested runnable file instead of an excerpt. Do not intentionally stop mid-file.',

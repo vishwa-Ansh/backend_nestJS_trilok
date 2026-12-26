@@ -15,7 +15,7 @@ describe('DeveloperExecutionService', () => {
   });
 
   it('does not start a terminal process when approval is denied', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-exec-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-exec-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new DeveloperExecutionService(new RepositoryToolsService());
     const result = await service.runTerminal({ command: 'node', args: ['--version'] }, async () => false);
@@ -23,7 +23,7 @@ describe('DeveloperExecutionService', () => {
   });
 
   it('rejects shell expressions before requesting approval', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-exec-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-exec-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new DeveloperExecutionService(new RepositoryToolsService());
     const approval = vi.fn().mockResolvedValue(true);
@@ -32,10 +32,10 @@ describe('DeveloperExecutionService', () => {
   });
 
   it('reports a failed terminal launch after approval without claiming success', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-exec-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-exec-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new DeveloperExecutionService(new RepositoryToolsService());
-    const result = await service.runTerminal({ command: 'trilok-command-that-does-not-exist' }, async () => true);
+    const result = await service.runTerminal({ command: 'Ugronith-command-that-does-not-exist' }, async () => true);
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/could not start the command/i);
   });

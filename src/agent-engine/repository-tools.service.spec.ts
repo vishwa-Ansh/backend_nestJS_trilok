@@ -13,14 +13,14 @@ describe('RepositoryToolsService', () => {
   });
 
   it('scopes reads and rejects traversal outside the configured workspace', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-tools-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-tools-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new RepositoryToolsService();
     await expect(service.readFile({ path: '../outside.txt' })).rejects.toThrow(/permitted|escapes/i);
   });
 
   it('uses the workspace folder registered by the VS Code connector', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-tools-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-tools-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const selected = join(workspace, 'currently-open-project');
     await mkdir(selected);
@@ -31,7 +31,7 @@ describe('RepositoryToolsService', () => {
   });
 
   it('previews approved edits and can undo the latest tracked file change', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-tools-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-tools-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new RepositoryToolsService();
     const events: Array<{ summary: string; diff?: string }> = [];
@@ -45,7 +45,7 @@ describe('RepositoryToolsService', () => {
   });
 
   it('does not create files when the operation is denied', async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'trilok-dev-tools-'));
+    workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-tools-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const service = new RepositoryToolsService();
     const result = await service.createFile({ path: 'blocked.ts', content: 'export {};\n' }, async () => false);

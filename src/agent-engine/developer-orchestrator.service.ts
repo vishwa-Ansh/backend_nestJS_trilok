@@ -154,7 +154,7 @@ export class DeveloperOrchestratorService {
       ? 'Web Search is disabled. Do not call web_search and do not claim external research.'
       : 'Web Search is enabled. Use web_search for current documentation, release information, package compatibility, or security advisories. Cite search sources with clickable Markdown links.';
     return [
-      'You are Trilok Developer, a software engineering agent working in a restricted project workspace.',
+      'You are Ugronith Developer, a software engineering agent working in a restricted project workspace.',
       `Workspace context: ${context.projectName} (workspace-relative paths only). Never access or reveal environment files, credentials, private keys, or paths outside the workspace.`,
       ...(input.projectContext ? [`Chat project: ${input.projectContext.name}.${input.projectContext.instructions?.trim() ? ` Follow these project-specific preferences when relevant: ${input.projectContext.instructions.trim().slice(0, 5000)}` : ''}`] : []),
       'Inspect relevant files before proposing code changes. Use get_project_structure or targeted list_files/search_files/read_file calls. Do not guess file contents or claim changes were applied without a successful tool result.',
@@ -198,7 +198,7 @@ export class DeveloperOrchestratorService {
   private optionalInteger(value: unknown, min: number, max: number) { return typeof value === 'number' && Number.isInteger(value) ? Math.max(min, Math.min(max, value)) : undefined; }
   private stringArray(value: unknown, max: number) { return Array.isArray(value) && value.length <= max && value.every((item) => typeof item === 'string') ? value as string[] : []; }
   private resolveModel(requested?: string) {
-    const aliases: Record<string, string | undefined> = { trilok: process.env.CHAT_MODEL_TRILOK, 'trilok-reasoning': process.env.CHAT_MODEL_REASONING, 'trilok-code': process.env.CHAT_MODEL_CODE, 'trilok-fast': process.env.CHAT_MODEL_FAST };
+    const aliases: Record<string, string | undefined> = { ugronith: process.env.CHAT_MODEL_UGRONITH ?? process.env.CHAT_MODEL_TRILOK, 'ugronith-reasoning': process.env.CHAT_MODEL_REASONING, 'ugronith-code': process.env.CHAT_MODEL_CODE, 'ugronith-fast': process.env.CHAT_MODEL_FAST };
     const name = requested?.trim();
     return (name && aliases[name]?.trim()) || process.env.CHAT_PROVIDER_MODEL?.trim() || (name && !Object.hasOwn(aliases, name) ? name : '');
   }
