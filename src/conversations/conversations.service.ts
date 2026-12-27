@@ -5,6 +5,7 @@ import { ProjectsService } from '../projects/projects.service.js';
 
 const MAX_CONVERSATIONS = 200;
 const MAX_MESSAGES_PER_CONVERSATION = 1000;
+const INTERRUPTED_RESPONSE_MARKER = '\u2063[TRILOK_RESPONSE_INCOMPLETE]';
 
 @Injectable()
 export class ConversationsService {
@@ -72,12 +73,19 @@ export class ConversationsService {
       if (!owned) throw new NotFoundException('Conversation not found.');
       return { workspaces: [] };
     }
-    return { workspaces: JSON.parse(rows[0].workspaces) as Array<{ content: string; workspace: Record<string, unknown> }> };
+    return { workspaces: JSON.parse(rows[0].workspaces) as Array<{ messageId?: string; content: string; workspace: Record<string, unknown> }> };
   }
 
-  async saveWorkspaces(userId: number, id: string, workspaces: Array<{ content: string; workspace: Record<string, unknown> }>) {
+  async saveWorkspaces(userId: number, id: string, workspaces: Array<{ messageId?: string; content: string; workspace: Record<string, unknown> }>) {
     const conversationId = this.parseId(id);
-    const serialized = JSON.stringify(workspaces);
+    const previous = (await this.getWorkspaces(userId, id)).workspaces;
+    const preservedWorkspaces = workspaces.map((workspace, index) => {
+      if (workspace.messageId) return workspace;
+      const match = previous.find((item) => item.messageId && item.content === workspace.content)
+        ?? (previous.length === workspaces.length ? previous[index] : undefined);
+      return match?.messageId ? { ...workspace, messageId: match.messageId } : workspace;
+    });
+    const serialized = JSON.stringify(preservedWorkspaces);
     if (Buffer.byteLength(serialized, 'utf8') > 12 * 1024 * 1024) throw new BadRequestException('Workspace data exceeds the 12 MB limit.');
     const owned = await this.prisma.client.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
     if (!owned) throw new NotFoundException('Conversation not found.');
@@ -158,6 +166,18 @@ export class ConversationsService {
       await tx.orm.public.Conversation.where({ id: conversationId, userId }).update({ updatedAt: new Date().toISOString() });
       return { ...created, id: String(created.id), conversationId: String(created.conversationId) };
     });
+  }
+
+  async findInterruptedAssistantMessage(userId: number, id: string, content: string) {
+    const conversationId = this.parseId(id);
+    const owned = await this.prisma.client.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
+    if (!owned) throw new NotFoundException('Conversation not found.');
+    const row = await this.prisma.client.orm.public.Message
+      .where({ conversationId, role: 'assistant', content: `${content}${INTERRUPTED_RESPONSE_MARKER}` })
+      .select('id')
+      .orderBy([(message) => message.id.desc()])
+      .first();
+    return row ? String(row.id) : undefined;
   }
 
   async updateAssistantMessage(userId: number, id: string, messageId: string, content: string) {

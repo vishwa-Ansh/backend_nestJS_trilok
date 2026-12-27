@@ -24,7 +24,7 @@ export class DeveloperBridgeService {
     const pairing = this.pairings.get(key);
     this.pairings.delete(key);
     if (!pairing || pairing.expiresAt <= Date.now() || !await this.auth.isDeveloperModeEnabled(pairing.userId)) {
-      throw new UnauthorizedException('This VS Code pairing request expired. Start a new connection from Trilok.');
+      throw new UnauthorizedException('This VS Code pairing request expired. Start a new connection from Ugronith.');
     }
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);

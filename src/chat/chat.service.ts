@@ -16,7 +16,7 @@ type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string 
 type McpSession = { url: string; sessionId?: string; protocolVersion?: string; headers: Record<string, string> };
 type AgentToolDefinition = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } };
 type AgentToolRoute = { session: McpSession; name: string; serverIndex: number };
-export type CodeWorkflowEvent = { type: 'status'; message: string } | { type: 'plan'; files: Array<{ path: string; responsibility: string }> } | { type: 'agent_start'; path: string; responsibility: string } | { type: 'agent_delta'; path: string; delta: string } | { type: 'agent_done'; path: string } | { type: 'summary_delta'; delta: string } | { type: 'complete' };
+export type CodeWorkflowEvent = { type: 'status'; message: string } | { type: 'plan'; files: Array<{ path: string; responsibility: string }> } | { type: 'agent_start'; path: string; responsibility: string } | { type: 'agent_delta'; path: string; delta: string } | { type: 'agent_done'; path: string; status: 'complete' | 'error' } | { type: 'summary_delta'; delta: string } | { type: 'complete' };
 
 class AsyncEventQueue<T> {
   private values: T[] = [];
@@ -60,14 +60,16 @@ export class ChatService {
     let taskError: unknown;
     const tasks = files.map(async (file, index) => {
       events.push({ type: 'agent_start', path: file.path, responsibility: file.responsibility });
+      let completed = false;
       try {
         const stream = await this.openStream({ ...workflowInput, messages: [
           { role: 'user', content: `You are parallel file agent ${index + 1}. Write complete contents for exactly this file: ${file.path}. Responsibility: ${file.responsibility}. Return source only, no markdown fences or explanation. Preserve real line breaks and conventional indentation; never compress a source file into one line. Put each import, declaration, and statement on its own properly formatted line. Other planned files: ${files.map(({ path }) => path).join(', ')}. User request: ${request}` },
         ] }, signal);
         for await (const delta of stream) events.push({ type: 'agent_delta', path: file.path, delta });
+        completed = true;
       } catch (error) {
         taskError ??= error;
-      } finally { events.push({ type: 'agent_done', path: file.path }); }
+      } finally { events.push({ type: 'agent_done', path: file.path, status: completed ? 'complete' : 'error' }); }
     });
     let done = 0;
     while (done < files.length) {

@@ -6,7 +6,7 @@ export class ConversationMessageDto {
   role!: 'user' | 'assistant';
 
   @IsString()
-  @MaxLength(20_000)
+  @MaxLength(200_000)
   content!: string;
 }
 
@@ -38,7 +38,7 @@ export class AppendConversationMessageDto extends ConversationMessageDto {}
 
 export class UpdateConversationMessageDto {
   @IsString()
-  @MaxLength(20_000)
+  @MaxLength(200_000)
   content!: string;
 }
 

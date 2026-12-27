@@ -20,7 +20,7 @@ export class ChatMessageDto {
   role!: 'user' | 'assistant';
 
   @IsString()
-  @MaxLength(20000)
+  @MaxLength(200_000)
   content!: string;
 }
 
@@ -144,6 +144,11 @@ export class ChatRequestDto {
   @IsString()
   @MaxLength(120)
   model?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200_000)
+  resumeContent?: string;
 
   @IsOptional()
   @IsIn(['concise', 'balanced', 'detailed'])

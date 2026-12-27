@@ -25,7 +25,7 @@ export class DeveloperAccessGuard implements CanActivate {
       } catch { throw new UnauthorizedException('Invalid or expired session. Sign in again.'); }
     } else if (authorization?.startsWith('Bearer ')) {
       userId = await this.bridge.resolveSessionToken(authorization.slice(7).trim());
-      if (!userId) throw new UnauthorizedException('VS Code connection expired or was revoked. Connect again from Trilok.');
+      if (!userId) throw new UnauthorizedException('VS Code connection expired or was revoked. Connect again from Ugronith.');
     }
 
     if (!userId) throw new UnauthorizedException('Sign in and enable Developer Mode to use this API.');
