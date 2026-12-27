@@ -65,11 +65,13 @@ export class ChatController {
   @Post()
   @UseGuards(OptionalAuthGuard)
   async complete(@Body() body: ChatRequestDto, @Req() request: Request, @Res() response: Response) {
+    let savedUserMessageId: string | undefined;
     if (body.conversationId) {
       if (!request.user?.userId) throw new UnauthorizedException('Sign in to use a saved conversation.');
       const latestMessage = body.messages.at(-1);
       if (!latestMessage || latestMessage.role !== 'user') throw new UnauthorizedException('A saved chat request must end with a user message.');
-      await this.conversations.appendMessage(request.user.userId, body.conversationId, latestMessage);
+      const savedMessage = await this.conversations.appendMessage(request.user.userId, body.conversationId, latestMessage);
+      savedUserMessageId = savedMessage.id;
       body.projectContext = await this.conversations.projectContext(request.user.userId, body.conversationId);
     }
     const abortController = new AbortController();
@@ -90,7 +92,7 @@ export class ChatController {
         if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, { type: 'activity', status }).catch(() => abortController.abort());
       }, (event) => {
         if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, event).catch(() => abortController.abort());
-      });
+      }, { userId: request.user?.userId, messageId: savedUserMessageId });
       let generated = false;
       let assistantReply = '';
       for await (const delta of stream) {

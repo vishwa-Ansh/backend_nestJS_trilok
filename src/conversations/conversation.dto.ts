@@ -42,3 +42,9 @@ export class MoveConversationProjectDto {
   @MaxLength(10)
   projectId!: string | null;
 }
+
+export class UpdateConversationWorkspacesDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  workspaces!: Array<{ content: string; workspace: Record<string, unknown> }>;
+}

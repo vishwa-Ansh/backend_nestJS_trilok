@@ -18,7 +18,7 @@ async function bootstrap() {
   }
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
-  app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('json', { limit: '12mb' });
 
   app.use((request: Request, response: Response, next: NextFunction) => {
     const requestId = randomUUID();

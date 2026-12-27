@@ -101,10 +101,10 @@ export class ChatService {
     };
   }
 
-  async openStream(input: ChatRequestDto, signal?: AbortSignal, onActivity?: (state: string) => void, onDeveloperEvent?: (event: DeveloperStreamEvent) => void): Promise<AsyncIterable<string>> {
+  async openStream(input: ChatRequestDto, signal?: AbortSignal, onActivity?: (state: string) => void, onDeveloperEvent?: (event: DeveloperStreamEvent) => void, taskOwner: { userId?: number; messageId?: string } = {}): Promise<AsyncIterable<string>> {
     this.validateMessages(input);
     if (input.developerModeEnabled) {
-      const reply = await this.developerOrchestrator.run(input, signal, onActivity, onDeveloperEvent);
+      const reply = await this.developerOrchestrator.run(input, signal, onActivity, onDeveloperEvent, taskOwner);
       return (async function* () { yield reply; })();
     }
     if (input.agentMode) return this.openAgentStream(input, signal);

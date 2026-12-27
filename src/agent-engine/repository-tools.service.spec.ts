@@ -64,9 +64,11 @@ describe('RepositoryToolsService', () => {
     workspace = await mkdtemp(join(tmpdir(), 'Ugronith-dev-tools-'));
     vi.stubEnv('DEVELOPER_WORKSPACE_ROOT', workspace);
     const first = new RepositoryToolsService();
-    await first.createFile({ path: 'recoverable.ts', content: 'export const ready = true;\n' }, async () => true, 'task-session');
+    const created = await first.createFile({ path: 'recoverable.ts', content: 'export const ready = true;\n' }, async () => true, 'task-session');
+    const changeId = (created.result as { changeId: string }).changeId;
     const restarted = new RepositoryToolsService();
     await restarted.onModuleInit();
+    expect(restarted.changeDetails(changeId, 'task-session')).toMatchObject({ path: 'recoverable.ts', before: '', after: 'export const ready = true;\n' });
     const undone = await restarted.undoChange({}, async () => true, 'task-session');
     expect(undone.ok).toBe(true);
     await expect(readFile(join(workspace, 'recoverable.ts'), 'utf8')).rejects.toThrow();

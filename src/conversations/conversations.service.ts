@@ -62,6 +62,29 @@ export class ConversationsService {
     return { ...row, title: row.title || 'New conversation', id: String(row.id), projectId: await this.projectIdFor(userId, row.id), messages: row.messages.map((message) => ({ ...message, id: String(message.id) })) };
   }
 
+  async getWorkspaces(userId: number, id: string) {
+    const conversationId = this.parseId(id);
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`SELECT "workspaces"::text AS "workspaces" FROM "ConversationWorkspace" WHERE "conversationId" = ${conversationId} AND "userId" = ${userId} LIMIT 1`.returnsRow({
+      workspaces: { codecId: 'pg/text@1', nullable: false },
+    }).build());
+    if (!rows[0]) {
+      const owned = await this.prisma.client.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
+      if (!owned) throw new NotFoundException('Conversation not found.');
+      return { workspaces: [] };
+    }
+    return { workspaces: JSON.parse(rows[0].workspaces) as Array<{ content: string; workspace: Record<string, unknown> }> };
+  }
+
+  async saveWorkspaces(userId: number, id: string, workspaces: Array<{ content: string; workspace: Record<string, unknown> }>) {
+    const conversationId = this.parseId(id);
+    const serialized = JSON.stringify(workspaces);
+    if (Buffer.byteLength(serialized, 'utf8') > 12 * 1024 * 1024) throw new BadRequestException('Workspace data exceeds the 12 MB limit.');
+    const owned = await this.prisma.client.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
+    if (!owned) throw new NotFoundException('Conversation not found.');
+    await this.prisma.client.execute(this.prisma.client.raw.sql`INSERT INTO "ConversationWorkspace" ("conversationId", "userId", "workspaces", "updatedAt") VALUES (${conversationId}, ${userId}, ${serialized}::jsonb, now()) ON CONFLICT ("conversationId") DO UPDATE SET "userId" = EXCLUDED."userId", "workspaces" = EXCLUDED."workspaces", "updatedAt" = now()`.affectedCount().build());
+    return { saved: true };
+  }
+
   async create(userId: number, title: string, messages: ConversationMessageDto[] = [], projectId?: string) {
     const normalizedTitle = title.trim().slice(0, 160) || 'New conversation';
     if (messages.length > MAX_MESSAGES_PER_CONVERSATION) throw new BadRequestException('Conversation has too many messages.');

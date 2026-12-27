@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 export type DeveloperApprovalEvent = {
@@ -39,6 +39,7 @@ const MAX_FILE_BYTES = 100_000;
 export class RepositoryToolsService implements OnModuleInit {
   private readonly changes: ChangeRecord[] = [];
   private readonly workspaceRoots = new Map<string, { root: string; lastUsed: number }>();
+  private readonly connectionRequests = new Map<string, { sessionId: string; createdAt: number }>();
   private readonly workspaceContext = new AsyncLocalStorage<string>();
   private readonly changeHistoryFile = resolve(process.env.UGRONITH_CHANGE_HISTORY_FILE?.trim() || resolve(process.cwd(), '.ugronith', 'file-changes.json'));
   private changePersistence: Promise<void> = Promise.resolve();
@@ -57,17 +58,101 @@ export class RepositoryToolsService implements OnModuleInit {
     });
   }
 
-  async selectWorkspaceRoot(path: string, sessionId = 'default') {
+  async selectWorkspaceRoot(path: string, sessionId = 'default', connectionRequestId?: string) {
     let root: string;
     try { root = await realpath(resolve(path)); }
     catch { throw new BadRequestException('The selected VS Code workspace directory could not be opened.'); }
     if (!(await stat(root)).isDirectory()) throw new BadRequestException('The selected VS Code workspace path is not a directory.');
     this.workspaceRoots.set(sessionId, { root, lastUsed: Date.now() });
+    if (connectionRequestId) {
+      const now = Date.now();
+      for (const [id, request] of this.connectionRequests) if (now - request.createdAt > 120_000) this.connectionRequests.delete(id);
+      this.connectionRequests.set(connectionRequestId, { sessionId, createdAt: now });
+    }
     if (this.workspaceRoots.size > 32) {
       const oldest = [...this.workspaceRoots.entries()].filter(([id]) => id !== 'default').sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
       if (oldest) this.workspaceRoots.delete(oldest[0]);
     }
     return { available: true, projectName: basename(root), root: '.' };
+  }
+
+  listConnectedWorkspaces() {
+    const activeAfter = Date.now() - 120_000;
+    return [...this.workspaceRoots.entries()]
+      .filter(([sessionId, workspace]) => sessionId !== 'default' && /^[0-9a-f-]{36}$/i.test(sessionId) && workspace.lastUsed >= activeAfter)
+      .map(([sessionId, workspace]) => ({ sessionId, projectName: basename(workspace.root), lastConnectedAt: new Date(workspace.lastUsed).toISOString() }))
+      .sort((a, b) => b.lastConnectedAt.localeCompare(a.lastConnectedAt));
+  }
+
+  workspaceForConnectionRequest(connectionRequestId: string) {
+    const request = this.connectionRequests.get(connectionRequestId);
+    if (!request || Date.now() - request.createdAt > 120_000) return undefined;
+    const workspace = this.workspaceRoots.get(request.sessionId);
+    if (!workspace || Date.now() - workspace.lastUsed > 120_000) return undefined;
+    return { sessionId: request.sessionId, projectName: basename(workspace.root), lastConnectedAt: new Date(workspace.lastUsed).toISOString() };
+  }
+
+  async importGeneratedProject(sessionId: string, input: { folderName: string; files: Array<{ path: string; content: string }> }) {
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId) || !this.workspaceRoots.has(sessionId)) throw new BadRequestException('Choose a currently connected VS Code workspace and try again.');
+    return this.withWorkspace(sessionId, async () => {
+      const requestedName = input.folderName.trim().normalize('NFKC');
+      if (!/^[a-z0-9][a-z0-9 _.-]{0,79}$/i.test(requestedName) || /[. ]$/.test(requestedName) || this.isSensitive(requestedName) || /^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(requestedName)) {
+        throw new BadRequestException('The generated project folder name is not valid for this workspace.');
+      }
+      if (!input.files.length || input.files.length > 100) throw new BadRequestException('The generated project must contain between 1 and 100 files.');
+      const seen = new Set<string>();
+      let totalBytes = 0;
+      const files = input.files.map((file) => {
+        if (typeof file.content !== 'string') throw new BadRequestException('Every project file must contain text.');
+        this.validateContent(file.content);
+        const rawPath = file.path.replaceAll('\\', '/');
+        if (!rawPath || rawPath.startsWith('/') || isAbsolute(file.path) || rawPath.includes('\u0000')) throw new BadRequestException('Project files must use relative workspace paths.');
+        const parts = rawPath.split('/');
+        if (parts.some((part) => !part || part === '.' || part === '..' || this.isSensitive(part))) throw new BadRequestException('A generated file path is unsafe for workspace import.');
+        const path = parts.join('/');
+        const key = path.toLowerCase();
+        if (seen.has(key)) throw new BadRequestException(`The project contains a duplicate file path: ${path}`);
+        seen.add(key);
+        totalBytes += Buffer.byteLength(file.content, 'utf8');
+        return { path, content: file.content };
+      });
+      if (totalBytes > 10 * 1024 * 1024) throw new BadRequestException('The generated project is larger than the 10 MB import limit.');
+
+      let folderName = requestedName;
+      for (let suffix = 2; suffix <= 100; suffix += 1) {
+        try {
+          await lstat(await this.safePath(folderName, false));
+          folderName = `${requestedName}-${suffix}`;
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') break;
+          throw error;
+        }
+      }
+      const root = await this.getRoot();
+      const stagingName = `.ugronith-import-${randomUUID()}`;
+      const stagingRoot = await this.safePath(stagingName, false);
+      await mkdir(stagingRoot, { recursive: false });
+      try {
+        for (const file of files) {
+          const stagingFile = await this.safePath(`${stagingName}/${file.path}`, false);
+          await mkdir(dirname(stagingFile), { recursive: true });
+          await writeFile(stagingFile, file.content, { encoding: 'utf8', flag: 'wx' });
+        }
+        const targetRoot = await this.safePath(folderName, false);
+        await rename(stagingRoot, targetRoot);
+      } catch (error) {
+        await rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
+      }
+
+      for (const file of files) {
+        await this.record({ operation: 'create_file', path: `${folderName}/${file.path}`, before: null, after: file.content, expectedCurrentHash: this.hash(file.content) }, sessionId);
+      }
+      const entryFile = files.find((file) => /^readme\.md$/i.test(file.path.split('/').at(-1) ?? ''))
+        ?? files.find((file) => /^index\.(?:html|tsx?|jsx?|py)$/i.test(file.path.split('/').at(-1) ?? ''))
+        ?? files[0]!;
+      return { folderName, entryPath: `${folderName}/${entryFile.path}`, projectName: basename(root), fileCount: files.length };
+    });
   }
 
   async withWorkspace<T>(sessionId: string | undefined, operation: () => Promise<T>): Promise<T> {

@@ -42,10 +42,10 @@ export class DeveloperOrchestratorService {
     private readonly history: DeveloperTaskHistoryService,
   ) {}
 
-  async run(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void) {
+  async run(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, owner: { userId?: number; messageId?: string } = {}) {
     const taskId = input.developerTaskId?.trim() || randomUUID();
     const sessionId = input.developerSessionId?.trim() || taskId;
-    await this.history.begin(taskId, sessionId, input.developerWorkspaceId);
+    await this.history.begin(taskId, sessionId, input.developerWorkspaceId, { conversationId: input.conversationId, messageId: owner.messageId, userId: owner.userId });
     const publish = async (eventType: string, values: Record<string, unknown> = {}) => this.history.record(taskId, eventType, values, (event) => emit?.(event as unknown as DeveloperStreamEvent));
     await publish('task.started', { title: input.messages.at(-1)?.content.slice(0, 240) ?? 'Developer task' });
     try {

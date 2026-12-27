@@ -1,4 +1,5 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class DeveloperApprovalDto {
   @IsUUID()
@@ -16,6 +17,33 @@ export class DeveloperWorkspaceDto {
   @IsOptional()
   @IsUUID()
   sessionId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  connectionRequestId?: string;
+}
+
+export class DeveloperProjectFileDto {
+  @IsString()
+  @MaxLength(240)
+  path!: string;
+
+  @IsString()
+  @MaxLength(100_000)
+  content!: string;
+}
+
+export class DeveloperProjectImportDto {
+  @IsString()
+  @MaxLength(80)
+  folderName!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => DeveloperProjectFileDto)
+  files!: DeveloperProjectFileDto[];
 }
 
 export class DeveloperUndoChangeDto {
@@ -29,9 +57,8 @@ export class DeveloperUndoChangeDto {
   @IsUUID()
   workspaceId!: string;
 
-  @IsOptional()
   @IsUUID()
-  taskId?: string;
+  taskId!: string;
 }
 
 export class DeveloperUndoTaskDto {
@@ -44,9 +71,8 @@ export class DeveloperUndoTaskDto {
   @IsUUID()
   sessionId!: string;
 
-  @IsOptional()
   @IsUUID()
-  taskId?: string;
+  taskId!: string;
 
   @IsOptional()
   @IsUUID()

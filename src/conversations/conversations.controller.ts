@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { ConversationIdentityService } from './conversation-identity.service.js';
 import { ConversationsService } from './conversations.service.js';
-import { AppendConversationMessageDto, CreateConversationDto, MoveConversationProjectDto, UpdateConversationDto } from './conversation.dto.js';
+import { AppendConversationMessageDto, CreateConversationDto, MoveConversationProjectDto, UpdateConversationDto, UpdateConversationWorkspacesDto } from './conversation.dto.js';
 
 @Controller('conversations')
 export class ConversationsController {
@@ -36,6 +36,18 @@ export class ConversationsController {
   @Patch(':id/project')
   moveProject(@Req() request: Request, @Param('id') id: string, @Body() body: MoveConversationProjectDto) {
     return this.conversations.moveToProject(request.user.userId, id, body.projectId ?? null);
+  }
+
+  @UseGuards(AuthGuard)
+  @Get(':id/workspaces')
+  getWorkspaces(@Req() request: Request, @Param('id') id: string) {
+    return this.conversations.getWorkspaces(request.user.userId, id);
+  }
+
+  @UseGuards(AuthGuard)
+  @Post(':id/workspaces')
+  saveWorkspaces(@Req() request: Request, @Param('id') id: string, @Body() body: UpdateConversationWorkspacesDto) {
+    return this.conversations.saveWorkspaces(request.user.userId, id, body.workspaces);
   }
 
   @UseGuards(AuthGuard)
