@@ -26,6 +26,20 @@ function responseHarness(onWrite?: (chunk: string, close: () => void) => void) {
 }
 
 describe('ChatController SSE lifecycle', () => {
+  it('persists a code workflow placeholder before streaming and updates it on completion', async () => {
+    const appendMessage = vi.fn().mockResolvedValueOnce({ id: '30' }).mockResolvedValueOnce({ id: '31' });
+    const updateAssistantMessage = vi.fn().mockResolvedValue({ id: '31' });
+    const conversationService = { appendMessage, updateAssistantMessage, projectContext: vi.fn().mockResolvedValue(undefined) } as unknown as ConversationsService;
+    const chatService = { openCodeWorkflow: vi.fn(async () => (async function* () { yield { type: 'summary_delta', delta: 'Generated project.' }; yield { type: 'complete' }; })()) } as unknown as ChatService;
+    const controller = new ChatController(chatService, conversationService);
+    const harness = responseHarness();
+
+    await controller.codeWorkflow({ conversationId: '17', messages: [{ role: 'user', content: 'Build a project' }] } as never, { user: { userId: 9 } } as never, harness.response);
+
+    expect(appendMessage).toHaveBeenNthCalledWith(2, 9, '17', { role: 'assistant', content: 'Project generation is in progress.' });
+    expect(updateAssistantMessage).toHaveBeenCalledWith(9, '17', '31', 'Generated project.');
+  });
+
   it('emits activity, generating, token, and done events for a streamed response', async () => {
     const chatService = { openStream: vi.fn(async () => (async function* () { yield 'Hello'; yield ' world'; })()) } as unknown as ChatService;
     const controller = new ChatController(chatService, conversations);

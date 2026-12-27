@@ -36,6 +36,12 @@ export class UpdateConversationDto {
 
 export class AppendConversationMessageDto extends ConversationMessageDto {}
 
+export class UpdateConversationMessageDto {
+  @IsString()
+  @MaxLength(20_000)
+  content!: string;
+}
+
 export class MoveConversationProjectDto {
   @IsOptional()
   @IsString()

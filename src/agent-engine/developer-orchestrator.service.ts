@@ -45,11 +45,12 @@ export class DeveloperOrchestratorService {
   async run(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, owner: { userId?: number; messageId?: string } = {}) {
     const taskId = input.developerTaskId?.trim() || randomUUID();
     const sessionId = input.developerSessionId?.trim() || taskId;
+    if (!owner.userId || !input.developerWorkspaceId?.trim()) throw new ServiceUnavailableException('Connect a VS Code workspace to the signed-in account before starting a Developer task.');
     await this.history.begin(taskId, sessionId, input.developerWorkspaceId, { conversationId: input.conversationId, messageId: owner.messageId, userId: owner.userId });
     const publish = async (eventType: string, values: Record<string, unknown> = {}) => this.history.record(taskId, eventType, values, (event) => emit?.(event as unknown as DeveloperStreamEvent));
     await publish('task.started', { title: input.messages.at(-1)?.content.slice(0, 240) ?? 'Developer task' });
     try {
-      const answer = await this.repository.withWorkspace(input.developerWorkspaceId?.trim(), () => this.runInWorkspace(input, signal, activity, emit, publish));
+      const answer = await this.repository.withWorkspace(input.developerWorkspaceId.trim(), () => this.runInWorkspace(input, signal, activity, emit, publish, owner.userId), owner.userId);
       await publish('task.completed', { summary: answer.slice(0, 4000) });
       return answer;
     } catch (error) {
@@ -58,7 +59,7 @@ export class DeveloperOrchestratorService {
     }
   }
 
-  private async runInWorkspace(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, publish?: (eventType: string, values?: Record<string, unknown>) => Promise<unknown>) {
+  private async runInWorkspace(input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, publish?: (eventType: string, values?: Record<string, unknown>) => Promise<unknown>, ownerUserId?: number) {
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const model = this.resolveModel(input.model);
     if (!baseUrl || !model) throw new ServiceUnavailableException('The model provider is not configured.');
@@ -123,7 +124,7 @@ export class DeveloperOrchestratorService {
         let result: unknown;
         try { result = await this.executeTool(toolName, call.function?.arguments ?? '{}', input, signal, activity, emit, async (status, approval) => {
           await publish?.(status === 'waiting_approval' ? 'activity.waiting_approval' : 'activity.running', { activityId, title, status, approval: approval.summary, path: approval.path });
-        }, async (command) => { await publish?.('command.started', { activityId, title, command }); }); }
+        }, async (command) => { await publish?.('command.started', { activityId, title, command }); }, ownerUserId); }
         catch (error) {
           await publish?.(signal?.aborted ? 'activity.cancelled' : 'activity.failed', { activityId, title, durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : 'Operation failed.' });
           throw error;
@@ -143,7 +144,7 @@ export class DeveloperOrchestratorService {
     throw new BadGatewayException('The Developer agent reached its 12-step tool limit before producing a final answer. Try narrowing the task.');
   }
 
-  private async executeTool(name: string, rawArguments: string, input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, approvalStatus?: (status: 'waiting_approval' | 'running', event: Omit<DeveloperApprovalEvent, 'type' | 'requestId'>) => Promise<void>, onCommandStarted?: (command: { command: string; args: string[]; cwd: string }) => Promise<void>) {
+  private async executeTool(name: string, rawArguments: string, input: ChatRequestDto, signal?: AbortSignal, activity?: Activity, emit?: (event: DeveloperStreamEvent) => void, approvalStatus?: (status: 'waiting_approval' | 'running', event: Omit<DeveloperApprovalEvent, 'type' | 'requestId'>) => Promise<void>, onCommandStarted?: (command: { command: string; args: string[]; cwd: string }) => Promise<void>, ownerUserId?: number) {
     let args: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(rawArguments);
@@ -153,7 +154,7 @@ export class DeveloperOrchestratorService {
     const approve = async (event: Omit<DeveloperApprovalEvent, 'type' | 'requestId'>) => {
       activity?.('waiting_approval');
       await approvalStatus?.('waiting_approval', event);
-      const allowed = await this.approvals.request(event, signal, emit);
+      const allowed = await this.approvals.request(event, signal, emit, ownerUserId);
       if (allowed) {
         await approvalStatus?.('running', event);
         activity?.(name === 'run_terminal' ? 'running_command' : name === 'run_tests' ? 'running_tests' : 'applying_changes');

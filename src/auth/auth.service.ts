@@ -10,6 +10,15 @@ import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+const authUserColumns = {
+  id: { codecId: 'pg/int4@1', nullable: false },
+  name: { codecId: 'pg/text@1', nullable: false },
+  email: { codecId: 'pg/text@1', nullable: false },
+  avatar: { codecId: 'pg/text@1', nullable: true },
+  emailVerified: { codecId: 'pg/bool@1', nullable: false },
+  developerModeEnabled: { codecId: 'pg/bool@1', nullable: false },
+} as const;
+
 @Injectable()
 export class AuthService {
   private readonly googleClient: OAuth2Client;
@@ -27,7 +36,7 @@ export class AuthService {
       expiresIn: '7d',
     });
   }
-  private sanitizeUser(user: any) {
+  private sanitizeUser(user: any, developerModeEnabled = Boolean(user?.developerModeEnabled)) {
     if (!user) return null;
     return {
       id: String(user.id),
@@ -35,6 +44,7 @@ export class AuthService {
       email: user.email,
       avatar: user.avatar ?? null,
       emailVerified: Boolean(user.emailVerified),
+      developerModeEnabled,
     };
   }
   private isValidEmail(email: string) {
@@ -84,7 +94,7 @@ export class AuthService {
     });
     return {
       token: this.createToken(user.id),
-      user: this.sanitizeUser(user),
+      user: this.sanitizeUser(user, false),
     };
   }
 
@@ -123,19 +133,39 @@ export class AuthService {
 
     return {
       token: this.createToken(user.id),
-      user: this.sanitizeUser(user),
+      user: this.sanitizeUser(user, await this.isDeveloperModeEnabled(user.id)),
     };
   }
 
   async getCurrentUser(userId: number) {
-    const user = await this.prisma.client.orm.public.User.where({
-      id: userId,
-    }).first();
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "id", "name", "email", "avatar", "emailVerified", "developerModeEnabled"
+      FROM "User" WHERE "id" = ${userId} LIMIT 1
+    `.returnsRow(authUserColumns).build());
+    const user = rows[0];
 
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
 
+    return this.sanitizeUser(user);
+  }
+
+  async isDeveloperModeEnabled(userId: number) {
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "developerModeEnabled" FROM "User" WHERE "id" = ${userId} LIMIT 1
+    `.returnsRow({ developerModeEnabled: { codecId: 'pg/bool@1', nullable: false } }).build());
+    return rows[0]?.developerModeEnabled === true;
+  }
+
+  async setDeveloperModeEnabled(userId: number, enabled: boolean) {
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      UPDATE "User" SET "developerModeEnabled" = ${enabled}
+      WHERE "id" = ${userId}
+      RETURNING "id", "name", "email", "avatar", "emailVerified", "developerModeEnabled"
+    `.returnsRow(authUserColumns).build());
+    const user = rows[0];
+    if (!user) throw new UnauthorizedException('User not found');
     return this.sanitizeUser(user);
   }
 
@@ -172,7 +202,7 @@ export class AuthService {
       name: trimmedName,
     });
 
-    return this.sanitizeUser(updatedUser);
+    return this.sanitizeUser(updatedUser, await this.isDeveloperModeEnabled(user.id));
   }
 
   async googleLogin(credential: unknown) {
@@ -239,7 +269,7 @@ export class AuthService {
 
     return {
       token: this.createToken(user.id),
-      user: this.sanitizeUser(user),
+      user: this.sanitizeUser(user, await this.isDeveloperModeEnabled(user.id)),
     };
   }
 }

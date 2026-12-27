@@ -160,6 +160,21 @@ export class ConversationsService {
     });
   }
 
+  async updateAssistantMessage(userId: number, id: string, messageId: string, content: string) {
+    const conversationId = this.parseId(id);
+    if (!/^[1-9]\d{0,9}$/.test(messageId)) throw new NotFoundException('Message not found.');
+    const parsedMessageId = Number(messageId);
+    if (!Number.isSafeInteger(parsedMessageId)) throw new NotFoundException('Message not found.');
+    return this.prisma.client.transaction(async (tx) => {
+      const owned = await tx.orm.public.Conversation.where({ id: conversationId, userId }).select('id').first();
+      if (!owned) throw new NotFoundException('Conversation not found.');
+      const updated = await tx.orm.public.Message.where({ id: parsedMessageId, conversationId, role: 'assistant' }).update({ content });
+      if (!updated) throw new NotFoundException('Message not found.');
+      await tx.orm.public.Conversation.where({ id: conversationId, userId }).update({ updatedAt: new Date().toISOString() });
+      return { id: String(updated.id), conversationId: String(updated.conversationId), role: updated.role, content: updated.content };
+    });
+  }
+
   private parseId(value: string) {
     if (!/^[1-9]\d{0,9}$/.test(value)) throw new NotFoundException('Conversation not found.');
     const id = Number(value);

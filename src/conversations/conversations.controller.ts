@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { ConversationIdentityService } from './conversation-identity.service.js';
 import { ConversationsService } from './conversations.service.js';
-import { AppendConversationMessageDto, CreateConversationDto, MoveConversationProjectDto, UpdateConversationDto, UpdateConversationWorkspacesDto } from './conversation.dto.js';
+import { AppendConversationMessageDto, CreateConversationDto, MoveConversationProjectDto, UpdateConversationDto, UpdateConversationMessageDto, UpdateConversationWorkspacesDto } from './conversation.dto.js';
 
 @Controller('conversations')
 export class ConversationsController {
@@ -66,6 +66,12 @@ export class ConversationsController {
   @Post(':id/messages')
   appendMessage(@Req() request: Request, @Param('id') id: string, @Body() body: AppendConversationMessageDto) {
     return this.conversations.appendMessage(request.user.userId, id, body);
+  }
+
+  @UseGuards(AuthGuard)
+  @Patch(':id/messages/:messageId')
+  updateAssistantMessage(@Req() request: Request, @Param('id') id: string, @Param('messageId') messageId: string, @Body() body: UpdateConversationMessageDto) {
+    return this.conversations.updateAssistantMessage(request.user.userId, id, messageId, body.content);
   }
 
   @UseGuards(AuthGuard)

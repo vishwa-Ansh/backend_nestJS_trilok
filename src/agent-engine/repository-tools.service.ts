@@ -38,8 +38,8 @@ const MAX_FILE_BYTES = 100_000;
 @Injectable()
 export class RepositoryToolsService implements OnModuleInit {
   private readonly changes: ChangeRecord[] = [];
-  private readonly workspaceRoots = new Map<string, { root: string; lastUsed: number }>();
-  private readonly connectionRequests = new Map<string, { sessionId: string; createdAt: number }>();
+  private readonly workspaceRoots = new Map<string, { root: string; lastUsed: number; userId?: number }>();
+  private readonly connectionRequests = new Map<string, { sessionId: string; userId?: number; createdAt: number }>();
   private readonly workspaceContext = new AsyncLocalStorage<string>();
   private readonly changeHistoryFile = resolve(process.env.UGRONITH_CHANGE_HISTORY_FILE?.trim() || resolve(process.cwd(), '.ugronith', 'file-changes.json'));
   private changePersistence: Promise<void> = Promise.resolve();
@@ -58,16 +58,16 @@ export class RepositoryToolsService implements OnModuleInit {
     });
   }
 
-  async selectWorkspaceRoot(path: string, sessionId = 'default', connectionRequestId?: string) {
+  async selectWorkspaceRoot(path: string, sessionId = 'default', connectionRequestId?: string, userId?: number) {
     let root: string;
     try { root = await realpath(resolve(path)); }
     catch { throw new BadRequestException('The selected VS Code workspace directory could not be opened.'); }
     if (!(await stat(root)).isDirectory()) throw new BadRequestException('The selected VS Code workspace path is not a directory.');
-    this.workspaceRoots.set(sessionId, { root, lastUsed: Date.now() });
+    this.workspaceRoots.set(sessionId, { root, lastUsed: Date.now(), userId });
     if (connectionRequestId) {
       const now = Date.now();
       for (const [id, request] of this.connectionRequests) if (now - request.createdAt > 120_000) this.connectionRequests.delete(id);
-      this.connectionRequests.set(connectionRequestId, { sessionId, createdAt: now });
+      this.connectionRequests.set(connectionRequestId, { sessionId, userId, createdAt: now });
     }
     if (this.workspaceRoots.size > 32) {
       const oldest = [...this.workspaceRoots.entries()].filter(([id]) => id !== 'default').sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
@@ -76,23 +76,23 @@ export class RepositoryToolsService implements OnModuleInit {
     return { available: true, projectName: basename(root), root: '.' };
   }
 
-  listConnectedWorkspaces() {
+  listConnectedWorkspaces(userId?: number) {
     const activeAfter = Date.now() - 120_000;
     return [...this.workspaceRoots.entries()]
-      .filter(([sessionId, workspace]) => sessionId !== 'default' && /^[0-9a-f-]{36}$/i.test(sessionId) && workspace.lastUsed >= activeAfter)
+      .filter(([sessionId, workspace]) => sessionId !== 'default' && workspace.userId === userId && /^[0-9a-f-]{36}$/i.test(sessionId) && workspace.lastUsed >= activeAfter)
       .map(([sessionId, workspace]) => ({ sessionId, projectName: basename(workspace.root), lastConnectedAt: new Date(workspace.lastUsed).toISOString() }))
       .sort((a, b) => b.lastConnectedAt.localeCompare(a.lastConnectedAt));
   }
 
-  workspaceForConnectionRequest(connectionRequestId: string) {
+  workspaceForConnectionRequest(connectionRequestId: string, userId?: number) {
     const request = this.connectionRequests.get(connectionRequestId);
-    if (!request || Date.now() - request.createdAt > 120_000) return undefined;
+    if (!request || request.userId !== userId || Date.now() - request.createdAt > 120_000) return undefined;
     const workspace = this.workspaceRoots.get(request.sessionId);
-    if (!workspace || Date.now() - workspace.lastUsed > 120_000) return undefined;
+    if (!workspace || workspace.userId !== userId || Date.now() - workspace.lastUsed > 120_000) return undefined;
     return { sessionId: request.sessionId, projectName: basename(workspace.root), lastConnectedAt: new Date(workspace.lastUsed).toISOString() };
   }
 
-  async importGeneratedProject(sessionId: string, input: { folderName: string; files: Array<{ path: string; content: string }> }) {
+  async importGeneratedProject(sessionId: string, input: { folderName: string; files: Array<{ path: string; content: string }> }, userId?: number) {
     if (!/^[0-9a-f-]{36}$/i.test(sessionId) || !this.workspaceRoots.has(sessionId)) throw new BadRequestException('Choose a currently connected VS Code workspace and try again.');
     return this.withWorkspace(sessionId, async () => {
       const requestedName = input.folderName.trim().normalize('NFKC');
@@ -152,13 +152,14 @@ export class RepositoryToolsService implements OnModuleInit {
         ?? files.find((file) => /^index\.(?:html|tsx?|jsx?|py)$/i.test(file.path.split('/').at(-1) ?? ''))
         ?? files[0]!;
       return { folderName, entryPath: `${folderName}/${entryFile.path}`, projectName: basename(root), fileCount: files.length };
-    });
+    }, userId);
   }
 
-  async withWorkspace<T>(sessionId: string | undefined, operation: () => Promise<T>): Promise<T> {
+  async withWorkspace<T>(sessionId: string | undefined, operation: () => Promise<T>, userId?: number): Promise<T> {
     if (!sessionId) return operation();
     const workspace = this.workspaceRoots.get(sessionId);
     if (!workspace) throw new BadRequestException('This VS Code window is not connected to a workspace. Connect the current workspace and retry.');
+    if (workspace.userId !== userId) throw new BadRequestException('This workspace belongs to another account. Connect it with the signed-in account.');
     workspace.lastUsed = Date.now();
     return this.workspaceContext.run(workspace.root, operation);
   }

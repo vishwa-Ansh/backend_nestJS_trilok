@@ -208,6 +208,7 @@ export class ChatService {
         const reader = response.body!.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        let completed = false;
 
         const readFrame = (frame: string) => {
           const data = frame
@@ -215,7 +216,8 @@ export class ChatService {
             .filter((line) => line.startsWith('data:'))
             .map((line) => line.slice(5).trimStart())
             .join('\n');
-          if (!data || data === '[DONE]') return '';
+          if (!data) return '';
+          if (data === '[DONE]') { completed = true; return ''; }
 
           let payload: unknown;
           try {
@@ -247,6 +249,7 @@ export class ChatService {
             const delta = readFrame(buffer);
             if (delta) yield delta;
           }
+          if (!completed) throw new BadGatewayException('The model provider stream ended before completion.');
         } finally {
           reader.releaseLock();
         }

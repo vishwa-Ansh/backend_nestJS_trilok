@@ -14,9 +14,8 @@ export class DeveloperWorkspaceDto {
   @MaxLength(4096)
   path!: string;
 
-  @IsOptional()
   @IsUUID()
-  sessionId?: string;
+  sessionId!: string;
 
   @IsOptional()
   @IsUUID()
@@ -53,12 +52,12 @@ export class DeveloperUndoChangeDto {
   @IsUUID()
   sessionId!: string;
 
-  @IsOptional()
   @IsUUID()
   workspaceId!: string;
 
+  @IsOptional()
   @IsUUID()
-  taskId!: string;
+  taskId?: string;
 }
 
 export class DeveloperUndoTaskDto {

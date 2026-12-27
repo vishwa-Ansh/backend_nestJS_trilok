@@ -11,6 +11,6 @@ import { OptionalAuthGuard } from './optional-auth.guard.js';
     AuthGuard,
     OptionalAuthGuard,
   ],
-  exports: [AuthGuard, OptionalAuthGuard],
+  exports: [AuthService, AuthGuard, OptionalAuthGuard],
 })
 export class AuthModule { }

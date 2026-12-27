@@ -15,6 +15,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { GoogleLoginDto } from './dto/google-login.dto.js';
+import { UpdateDeveloperModeDto } from './dto/update-developer-mode.dto.js';
 
 const cookieOptions = {
     httpOnly: true,
@@ -111,6 +112,21 @@ export class AuthController {
             user: await this.authService.updateAccount(
                 req.user.userId,
                 body.name,
+            ),
+        };
+    }
+
+    @UseGuards(AuthGuard)
+    @Patch('developer-mode')
+    async updateDeveloperMode(
+        @Req() req: Request,
+        @Body() body: UpdateDeveloperModeDto,
+    ) {
+        return {
+            success: true,
+            user: await this.authService.setDeveloperModeEnabled(
+                req.user.userId,
+                body.enabled,
             ),
         };
     }
