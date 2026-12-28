@@ -71,6 +71,16 @@ export class ChatBrowserContextPageDto {
   @MaxLength(2048)
   url!: string;
 
+  @IsOptional()
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
+  faviconUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  lastUpdatedAt?: string;
+
   @IsString()
   @MaxLength(12_000)
   text!: string;
@@ -149,6 +159,10 @@ export class ChatRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatBrowserContextPageDto)
   browserContext?: ChatBrowserContextPageDto[];
+
+  @IsOptional()
+  @IsIn(['ACTIVE_TAB', 'ALL_SHARED_TABS'])
+  browserContextMode?: 'ACTIVE_TAB' | 'ALL_SHARED_TABS';
 
   @IsOptional()
   @IsString()
