@@ -27,17 +27,17 @@ function responseHarness(onWrite?: (chunk: string, close: () => void) => void) {
 
 describe('ChatController SSE lifecycle', () => {
   it('persists a code workflow placeholder before streaming and updates it on completion', async () => {
-    const appendMessage = vi.fn().mockResolvedValueOnce({ id: '30' }).mockResolvedValueOnce({ id: '31' });
-    const updateAssistantMessage = vi.fn().mockResolvedValue({ id: '31' });
-    const conversationService = { appendMessage, updateAssistantMessage, projectContext: vi.fn().mockResolvedValue(undefined) } as unknown as ConversationsService;
+    const beginTurn = vi.fn().mockResolvedValue({ userMessageId: '30', assistantMessageId: '31', status: 'pending', content: '', generationAllowed: true });
+    const finishMessage = vi.fn().mockResolvedValue({ id: '31' });
+    const conversationService = { beginTurn, finishMessage, saveWorkspaces: vi.fn(), projectContext: vi.fn().mockResolvedValue(undefined) } as unknown as ConversationsService;
     const chatService = { openCodeWorkflow: vi.fn(() => (async function* () { yield { type: 'summary_delta', delta: 'Generated project.' }; yield { type: 'complete' }; })()) } as unknown as ChatService;
     const controller = new ChatController(chatService, conversationService);
     const harness = responseHarness();
 
     await controller.codeWorkflow({ conversationId: '17', messages: [{ role: 'user', content: 'Build a project' }] } as never, { user: { userId: 9 } } as never, harness.response);
 
-    expect(appendMessage).toHaveBeenNthCalledWith(2, 9, '17', { role: 'assistant', content: 'Project generation is in progress.' });
-    expect(updateAssistantMessage).toHaveBeenCalledWith(9, '17', '31', 'Generated project.');
+    expect(beginTurn).toHaveBeenCalledWith(9, '17', expect.any(String), 'Build a project');
+    expect(finishMessage).toHaveBeenCalledWith(9, '17', '31', 'Generated project.', expect.arrayContaining([expect.objectContaining({ type: 'CODE' })]));
   });
 
   it('emits activity, generating, token, and done events for a streamed response', async () => {
@@ -112,6 +112,43 @@ describe('ChatController SSE lifecycle', () => {
     expect(signals[0]).not.toBe(signals[1]);
     expect(first.chunks.some((chunk) => chunk.includes('reply-1'))).toBe(true);
     expect(second.chunks.some((chunk) => chunk.includes('reply-2'))).toBe(true);
+  });
+
+  it('replays the persisted assistant response for a repeated idempotency key without generating again', async () => {
+    const beginTurn = vi.fn().mockResolvedValue({ userMessageId: '40', assistantMessageId: '41', status: 'completed', content: 'Already saved', contentBlocks: [], generationAllowed: false });
+    const conversationService = { beginTurn } as unknown as ConversationsService;
+    const openStream = vi.fn();
+    const controller = new ChatController({ openStream } as unknown as ChatService, conversationService);
+    const harness = responseHarness();
+
+    await controller.complete({ conversationId: '17', clientRequestId: '123e4567-e89b-42d3-a456-426614174000', messages: [{ role: 'user', content: 'Question' }] } as never, { user: { userId: 9 } } as never, harness.response);
+
+    expect(beginTurn).toHaveBeenCalledWith(9, '17', '123e4567-e89b-42d3-a456-426614174000', 'Question');
+    expect(openStream).not.toHaveBeenCalled();
+    expect(harness.chunks.some((chunk) => chunk.includes('"assistantMessageId":"41"'))).toBe(true);
+    expect(harness.chunks.some((chunk) => chunk.includes('Already saved'))).toBe(true);
+  });
+
+  it('persists structured image results on the stable assistant message before emitting done', async () => {
+    const finishMessage = vi.fn().mockResolvedValue({ id: '41', contentBlocks: [] });
+    const conversationService = {
+      beginTurn: vi.fn().mockResolvedValue({ userMessageId: '40', assistantMessageId: '41', status: 'pending', content: '', generationAllowed: true }),
+      finishMessage,
+      projectContext: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ConversationsService;
+    const image = { id: 'cnn-1', title: 'CNN diagram', imageUrl: 'https://images.example/cnn.png', sourceUrl: 'https://source.example/cnn', source: 'Example', description: 'Diagram' };
+    const openStream = vi.fn(async (_input, _signal, _activity, _developer, _owner, onCapabilityEvent) => {
+      onCapabilityEvent?.({ type: 'image_results', results: [image] });
+      onCapabilityEvent?.({ type: 'tool_result', callId: 'tool-1', name: 'image_search', input: { query: 'CNN diagram' }, output: { count: 1 } });
+      return (async function* () { yield 'Here is the diagram.'; })();
+    });
+    const controller = new ChatController({ openStream } as unknown as ChatService, conversationService);
+    const harness = responseHarness();
+
+    await controller.complete({ conversationId: '17', clientRequestId: '123e4567-e89b-42d3-a456-426614174000', messages: [{ role: 'user', content: 'Show a diagram' }] } as never, { user: { userId: 9 } } as never, harness.response);
+
+    expect(finishMessage).toHaveBeenCalledWith(9, '17', '41', 'Here is the diagram.', expect.arrayContaining([expect.objectContaining({ type: 'IMAGE_GALLERY', data: { items: [image] } }), expect.objectContaining({ type: 'TOOL_RESULT' })]), 'completed', [expect.objectContaining({ name: 'image_search' })], [expect.objectContaining({ name: 'image_search' })]);
+    expect(harness.chunks.findIndex((chunk) => chunk.includes('"type":"content_blocks"'))).toBeLessThan(harness.chunks.findIndex((chunk) => chunk.includes('"type":"done"')));
   });
 
   it('aborts the service stream and omits done when the client disconnects', async () => {

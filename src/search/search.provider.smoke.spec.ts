@@ -5,8 +5,8 @@ const enabled = process.env.RUN_SEARCH_PROVIDER_SMOKE === '1' && Boolean(process
 
 describe.skipIf(!enabled)('live search provider smoke tests', () => {
   it('returns real image results with source links', async () => {
-    const results = await new SearchService().searchImages('CNN architecture diagram');
-    expect(results.length).toBeGreaterThan(0);
+    const results = await new SearchService().searchImages('Show me 8 different CNN architecture diagrams from the internet', undefined, 8);
+    expect(results).toHaveLength(8);
     expect(results.every((result) => /^https?:\/\//.test(result.imageUrl) && /^https?:\/\//.test(result.sourceUrl))).toBe(true);
   }, 45_000);
 

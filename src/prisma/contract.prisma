@@ -43,7 +43,17 @@ model Message {
   conversationId Int
   role           String
   content        String
+  contentBlocks  Json              @default("[]")
+  attachments    Json              @default("[]")
+  toolCalls      Json              @default("[]")
+  toolResults    Json              @default("[]")
+  metadata       Json              @default("{}")
+  status         String            @default("completed")
+  clientRequestId String?
+  completedAt    TimestamptzString?
+  updatedAt      TimestamptzString @default(now())
   createdAt      TimestamptzString @default(now())
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, id])
 }

@@ -16,7 +16,7 @@ import { UniversalIntelligenceRouter, type IntelligenceRoute } from './universal
 import type { ImageSearchResult } from '../search/search.service.js';
 import { BrowserTaskService, type BrowserAction } from '../agent-engine/browser-task.service.js';
 
-export type ChatCapabilityEvent = { type: 'image_results'; results: ImageSearchResult[] } | { type: 'browser_task'; task: Record<string, unknown> };
+export type ChatCapabilityEvent = { type: 'image_results'; results: ImageSearchResult[] } | { type: 'sources'; results: Array<{ title: string; url: string; description?: string; content?: string; age?: string | null }> } | { type: 'browser_task'; task: Record<string, unknown> } | { type: 'tool_result'; name: string; callId?: string; input: unknown; output: unknown };
 
 type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 type McpSession = { url: string; sessionId?: string; protocolVersion?: string; headers: Record<string, string> };
@@ -126,7 +126,7 @@ export class ChatService {
       return (async function* () { yield reply; })();
       }
     }
-    if (input.agentMode) return this.openAgentStream(input, signal);
+    if (input.agentMode) return this.openAgentStream(input, signal, onCapabilityEvent);
     const baseUrl = process.env.CHAT_PROVIDER_BASE_URL?.trim();
     const configuredModel = process.env.CHAT_PROVIDER_MODEL?.trim();
     const model = this.resolveModel(input.model, configuredModel);
@@ -200,6 +200,7 @@ export class ChatService {
       onActivity?.('searching');
       try {
         const report = await this.searchService.research(intelligenceRoute.searchQuery, signal);
+        onCapabilityEvent?.({ type: 'sources', results: report.sources });
         onActivity?.('reading');
         onActivity?.('verifying');
         routedInput = { ...input, researchContext: report.sources };
@@ -213,6 +214,7 @@ export class ChatService {
         onActivity?.('searching');
         try {
           const results = await this.searchService.search(intelligenceRoute.searchQuery, signal);
+          if (results.length) onCapabilityEvent?.({ type: 'sources', results });
           onActivity?.('reading');
           onActivity?.('analyzing_results');
           onActivity?.('verifying');
@@ -441,7 +443,7 @@ export class ChatService {
     return { tools, toolRoutes };
   }
 
-  private async openAgentStream(input: ChatRequestDto, signal?: AbortSignal): Promise<AsyncIterable<string>> {
+  private async openAgentStream(input: ChatRequestDto, signal?: AbortSignal, onCapabilityEvent?: (event: ChatCapabilityEvent) => void): Promise<AsyncIterable<string>> {
     const { tools: availableTools, toolRoutes } = await this.discoverAgentTools(input.agentServers, signal);
     if (!availableTools.length) throw new ServiceUnavailableException('Agent mode has no MCP tools configured. Set MCP_SERVER_URLS on the backend.');
     const selectedToolIds = [...new Set(input.agentTools ?? [])];
@@ -493,9 +495,9 @@ export class ChatService {
         const name = call.function?.name ?? '';
         const route = toolRoutes.get(name);
         let result: unknown;
+        let args: unknown = {};
         if (!route) result = { error: 'Unknown tool.' };
         else {
-          let args: unknown = {};
           try { args = JSON.parse(call.function?.arguments ?? '{}'); } catch { result = { error: 'The model provided invalid tool arguments.' }; }
           if (result === undefined) {
             try { result = await this.mcpRequest(route.session, 'tools/call', { name: route.name, arguments: args }, false, signal); }
@@ -505,6 +507,7 @@ export class ChatService {
             }
           }
         }
+        onCapabilityEvent?.({ type: 'tool_result', name, callId: call.id, input: args, output: result ?? null });
         providerMessages.push({ role: 'tool', tool_call_id: call.id ?? name, content: JSON.stringify(result ?? null).slice(0, 20000) });
       }
     }

@@ -194,6 +194,10 @@ export class ChatRequestDto {
   conversationId?: string;
 
   @IsOptional()
+  @IsUUID()
+  clientRequestId?: string;
+
+  @IsOptional()
   @IsBoolean()
   developerModeEnabled?: boolean;
 

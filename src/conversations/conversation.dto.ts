@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class ConversationMessageDto {
@@ -8,6 +8,16 @@ export class ConversationMessageDto {
   @IsString()
   @MaxLength(200_000)
   content!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsObject({ each: true })
+  contentBlocks?: Record<string, unknown>[];
+
+  @IsOptional()
+  @IsUUID()
+  clientRequestId?: string;
 }
 
 export class CreateConversationDto {

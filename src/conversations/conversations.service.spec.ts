@@ -10,7 +10,7 @@ describe('ConversationsService ownership boundaries', () => {
   it('scopes conversation reads by both requested ID and authenticated owner', async () => {
     const query = {
       where: vi.fn().mockReturnThis(),
-      include: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
       first: vi.fn().mockResolvedValue(null),
     };
     const prisma = { client: { orm: { public: { Conversation: query } } } } as unknown as PrismaService;

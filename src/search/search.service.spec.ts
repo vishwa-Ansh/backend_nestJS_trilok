@@ -30,9 +30,9 @@ describe('SearchService', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ results: [{ title: 'Mountain diagram', url: 'https://source.example/page', source: 'source.example', thumbnail: { src: 'https://thumb.example/image.jpg', width: 500, height: 300 }, properties: { url: 'https://image.example/image.jpg', width: 1200, height: 720 } }] })));
     const service = new SearchService();
     vi.spyOn(service as any, 'isSafePublicUrl').mockResolvedValue(true);
-    const results = await service.searchImages('mountains');
+    const results = await service.searchImages('mountains', undefined, 8);
     expect(fetch).toHaveBeenCalledOnce();
-    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/res/v1/images/search?q=mountains');
+    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/res/v1/images/search?q=mountains&count=8');
     expect(results[0]).toMatchObject({ title: 'Mountain diagram', imageUrl: 'https://image.example/image.jpg', sourceUrl: 'https://source.example/page', thumbnailUrl: 'https://thumb.example/image.jpg', width: 1200, height: 720 });
   });
 
