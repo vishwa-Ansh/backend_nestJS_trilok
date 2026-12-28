@@ -80,7 +80,8 @@ export class AuthController {
     }
 
     @Post('logout')
-    logout(@Res({ passthrough: true }) res: Response) {
+    async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+        await this.authService.revokeDeveloperBridgeSessions(req.cookies?.token);
         res.clearCookie('token', clearCookieOptions);
 
         return {

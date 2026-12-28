@@ -158,6 +158,20 @@ export class AuthService {
     return rows[0]?.developerModeEnabled === true;
   }
 
+  async revokeDeveloperBridgeSessions(accountToken: unknown) {
+    if (typeof accountToken !== 'string' || !process.env.JWT_SECRET) return;
+    try {
+      const claims = jwt.verify(accountToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      if (!claims || typeof claims !== 'object' || !('userId' in claims)) return;
+      const userId = Number(claims.userId);
+      if (!Number.isSafeInteger(userId) || userId < 1) return;
+      await this.prisma.client.execute(this.prisma.client.raw.sql`
+        UPDATE "DeveloperBridgeSession" SET "revokedAt" = now()
+        WHERE "userId" = ${userId} AND "revokedAt" IS NULL
+      `.affectedCount().build());
+    } catch { /* Logout still clears the account cookie when the session has already expired. */ }
+  }
+
   async setDeveloperModeEnabled(userId: number, enabled: boolean) {
     const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
       UPDATE "User" SET "developerModeEnabled" = ${enabled}

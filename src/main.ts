@@ -45,6 +45,7 @@ async function bootstrap() {
   const allowedOrigins = new Set(
     configuredOrigins.length > 0 ? configuredOrigins : ['http://localhost:3000'],
   );
+  allowedOrigins.add('chrome-extension://ekmncepmhacnghlpeehkhgplpannppbh');
   app.use((request: Request, response: Response, next: NextFunction) => {
     const origin = request.headers.origin;
     if (origin && !allowedOrigins.has(origin)) {
