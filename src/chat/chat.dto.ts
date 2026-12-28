@@ -93,6 +93,25 @@ export class ChatBrowserContextPageDto {
   @IsString({ each: true })
   @MaxLength(300, { each: true })
   headings?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  tables?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  @MaxLength(3000, { each: true })
+  codeSnippets?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  metaDescription?: string;
 }
 
 export class ChatProjectContextDto {

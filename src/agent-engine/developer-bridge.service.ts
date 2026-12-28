@@ -68,7 +68,7 @@ export class DeveloperBridgeService {
 
   async storeBrowserContext(token: string, userId: number, pages: Array<Record<string, unknown>>) {
     if (!token || token.length > 128) throw new UnauthorizedException('Browser session is invalid. Sign in again from the extension.');
-    const context = JSON.stringify(pages.slice(0, 8));
+    const context = JSON.stringify({ pages: pages.slice(0, 8), expiresAt: Date.now() + 15 * 60_000 });
     if (context.length > 100_000) throw new ForbiddenException('Selected browser pages exceed the context size limit. Share fewer pages.');
     const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
       UPDATE "DeveloperBridgeSession" SET "browserContext" = ${context}
@@ -89,10 +89,18 @@ export class DeveloperBridgeService {
     const raw = rows[0]?.browserContext;
     if (typeof raw !== 'string') return { pages: [], capturedAt: null };
     try {
-      const pages = JSON.parse(raw) as unknown;
-      if (!Array.isArray(pages)) return { pages: [], capturedAt: null };
-      return { pages: pages.slice(0, 8), capturedAt: new Date().toISOString() };
+      const context = JSON.parse(raw) as { pages?: unknown; expiresAt?: unknown };
+      if (!Array.isArray(context.pages) || typeof context.expiresAt !== 'number' || context.expiresAt <= Date.now()) return { pages: [], capturedAt: null };
+      return { pages: context.pages.slice(0, 8), capturedAt: new Date(context.expiresAt - 15 * 60_000).toISOString() };
     } catch { return { pages: [], capturedAt: null }; }
+  }
+
+  async clearBrowserContext(userId: number) {
+    await this.prisma.client.execute(this.prisma.client.raw.sql`
+      UPDATE "DeveloperBridgeSession" SET "browserContext" = NULL
+      WHERE "userId" = ${userId} AND "clientType" = 'browser' AND "revokedAt" IS NULL AND "expiresAt" > now()
+    `.affectedCount().build());
+    return { cleared: true };
   }
 
   private async createSession(userId: number, clientType = 'vscode') {

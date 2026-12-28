@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ArrayMaxSize, IsArray, IsEmail, IsOptional, IsString, IsUrl, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { Request } from 'express';
@@ -32,6 +32,9 @@ class BrowserContextPageDto {
   @IsOptional() @IsString() @MaxLength(400) selectedText?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @MaxLength(2048, { each: true }) links?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(300, { each: true }) headings?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(2000, { each: true }) tables?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(3000, { each: true }) codeSnippets?: string[];
+  @IsOptional() @IsString() @MaxLength(500) metaDescription?: string;
 }
 
 class BrowserContextDto {
@@ -69,6 +72,12 @@ export class DeveloperBridgeController {
   @UseGuards(DeveloperAccessGuard)
   getBrowserContext(@Req() request: Request) {
     return this.bridge.getBrowserContext(request.user!.userId);
+  }
+
+  @Delete('browser-context')
+  @UseGuards(DeveloperAccessGuard)
+  clearBrowserContext(@Req() request: Request) {
+    return this.bridge.clearBrowserContext(request.user!.userId);
   }
 
   @Post('browser-context')
