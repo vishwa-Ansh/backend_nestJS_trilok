@@ -34,13 +34,13 @@ export class DeveloperBridgeService {
     if (!result.user) throw new UnauthorizedException('Invalid email or password.');
     const userId = Number(result.user.id);
     if (!result.user.developerModeEnabled) throw new ForbiddenException('Enable Developer Mode in Ugronith before connecting browser tools.');
-    return this.createSession(userId);
+    return this.createSession(userId, 'browser');
   }
 
   async revokeSession(token: string, userId: number) {
     if (!token || token.length > 128) return false;
     await this.prisma.client.execute(this.prisma.client.raw.sql`
-      UPDATE "DeveloperBridgeSession" SET "revokedAt" = now()
+      UPDATE "DeveloperBridgeSession" SET "revokedAt" = now(), "browserContext" = NULL
       WHERE "tokenHash" = ${this.hash(token)} AND "userId" = ${userId} AND "revokedAt" IS NULL
     `.affectedCount().build());
     return true;
@@ -48,31 +48,59 @@ export class DeveloperBridgeService {
 
   async revokeAllForUser(userId: number) {
     await this.prisma.client.execute(this.prisma.client.raw.sql`
-      UPDATE "DeveloperBridgeSession" SET "revokedAt" = now()
+      UPDATE "DeveloperBridgeSession" SET "revokedAt" = now(), "browserContext" = NULL
       WHERE "userId" = ${userId} AND "revokedAt" IS NULL
     `.affectedCount().build());
   }
 
   async browserStatus(userId: number) {
     const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
-      SELECT "createdAt", "expiresAt", "revokedAt"
+      SELECT "createdAt"::text AS "createdAt", "expiresAt"::text AS "expiresAt"
       FROM "DeveloperBridgeSession"
-      WHERE "userId" = ${userId} AND "revokedAt" IS NULL AND "expiresAt" > now()
+      WHERE "userId" = ${userId} AND "clientType" = 'browser' AND "revokedAt" IS NULL AND "expiresAt" > now()
       ORDER BY "createdAt" DESC LIMIT 20
     `.returnsRow({
-      createdAt: { codecId: 'pg/timestamptz@1', nullable: false },
-      expiresAt: { codecId: 'pg/timestamptz@1', nullable: false },
-      revokedAt: { codecId: 'pg/timestamptz@1', nullable: true },
+      createdAt: { codecId: 'pg/text@1', nullable: false },
+      expiresAt: { codecId: 'pg/text@1', nullable: false },
     }).build());
     return { connected: rows.length > 0, connections: rows.map((row) => ({ connectedAt: row.createdAt, expiresAt: row.expiresAt })) };
   }
 
-  private async createSession(userId: number) {
+  async storeBrowserContext(token: string, userId: number, pages: Array<Record<string, unknown>>) {
+    if (!token || token.length > 128) throw new UnauthorizedException('Browser session is invalid. Sign in again from the extension.');
+    const context = JSON.stringify(pages.slice(0, 8));
+    if (context.length > 100_000) throw new ForbiddenException('Selected browser pages exceed the context size limit. Share fewer pages.');
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      UPDATE "DeveloperBridgeSession" SET "browserContext" = ${context}
+      WHERE "tokenHash" = ${this.hash(token)} AND "userId" = ${userId} AND "clientType" = 'browser'
+        AND "revokedAt" IS NULL AND "expiresAt" > now()
+      RETURNING "userId"
+    `.returnsRow({ userId: { codecId: 'pg/int4@1', nullable: false } }).build());
+    if (!rows.length) throw new UnauthorizedException('Browser session is no longer active. Sign in again from the extension.');
+    return { stored: true, pageCount: pages.length };
+  }
+
+  async getBrowserContext(userId: number) {
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "browserContext" FROM "DeveloperBridgeSession"
+      WHERE "userId" = ${userId} AND "clientType" = 'browser' AND "revokedAt" IS NULL AND "expiresAt" > now()
+      ORDER BY "createdAt" DESC LIMIT 1
+    `.returnsRow({ browserContext: { codecId: 'pg/text@1', nullable: true } }).build());
+    const raw = rows[0]?.browserContext;
+    if (typeof raw !== 'string') return { pages: [], capturedAt: null };
+    try {
+      const pages = JSON.parse(raw) as unknown;
+      if (!Array.isArray(pages)) return { pages: [], capturedAt: null };
+      return { pages: pages.slice(0, 8), capturedAt: new Date().toISOString() };
+    } catch { return { pages: [], capturedAt: null }; }
+  }
+
+  private async createSession(userId: number, clientType = 'vscode') {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000);
     await this.prisma.client.query(this.prisma.client.raw.sql`
-      INSERT INTO "DeveloperBridgeSession" ("tokenHash", "userId", "expiresAt")
-      VALUES (${this.hash(token)}, ${userId}, ${expiresAt.toISOString()}::timestamptz)
+      INSERT INTO "DeveloperBridgeSession" ("tokenHash", "userId", "expiresAt", "clientType")
+      VALUES (${this.hash(token)}, ${userId}, ${expiresAt.toISOString()}::timestamptz, ${clientType})
     `.affectedCount().build());
     return { token, expiresAt: expiresAt.toISOString() };
   }

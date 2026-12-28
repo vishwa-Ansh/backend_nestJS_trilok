@@ -58,6 +58,43 @@ export class ChatSearchContextDto {
   age?: string | null;
 }
 
+export class ChatBrowserContextPageDto {
+  @IsString()
+  @MaxLength(200)
+  tabId!: string;
+
+  @IsString()
+  @MaxLength(300)
+  title!: string;
+
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
+  url!: string;
+
+  @IsString()
+  @MaxLength(12_000)
+  text!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  selectedText?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(40)
+  @IsString({ each: true })
+  @MaxLength(2048, { each: true })
+  links?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(300, { each: true })
+  headings?: string[];
+}
+
 export class ChatProjectContextDto {
   @IsString()
   @MaxLength(80)
@@ -87,6 +124,13 @@ export class ChatProjectDocumentContextDto {
 }
 
 export class ChatRequestDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ChatBrowserContextPageDto)
+  browserContext?: ChatBrowserContextPageDto[];
+
   @IsOptional()
   @IsString()
   @MaxLength(10)

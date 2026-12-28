@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsOptional, IsString, IsUrl, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { DeveloperBridgeService } from './developer-bridge.service.js';
@@ -21,6 +22,21 @@ class ExtensionSignInDto {
   @MinLength(1)
   @MaxLength(128)
   password!: string;
+}
+
+class BrowserContextPageDto {
+  @IsString() @MaxLength(200) tabId!: string;
+  @IsString() @MaxLength(300) title!: string;
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) @MaxLength(2048) url!: string;
+  @IsString() @MaxLength(12_000) text!: string;
+  @IsOptional() @IsString() @MaxLength(400) selectedText?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @MaxLength(2048, { each: true }) links?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(300, { each: true }) headings?: string[];
+}
+
+class BrowserContextDto {
+  @IsArray() @ArrayMaxSize(8) @ValidateNested({ each: true }) @Type(() => BrowserContextPageDto)
+  pages!: BrowserContextPageDto[];
 }
 
 @Controller('developer/bridge')
@@ -47,6 +63,19 @@ export class DeveloperBridgeController {
   @UseGuards(DeveloperAccessGuard)
   getBrowserStatus(@Req() request: Request) {
     return this.bridge.browserStatus(request.user!.userId);
+  }
+
+  @Get('browser-context')
+  @UseGuards(DeveloperAccessGuard)
+  getBrowserContext(@Req() request: Request) {
+    return this.bridge.getBrowserContext(request.user!.userId);
+  }
+
+  @Post('browser-context')
+  @UseGuards(DeveloperAccessGuard)
+  storeBrowserContext(@Req() request: Request, @Body() body: BrowserContextDto) {
+    const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7).trim() : '';
+    return this.bridge.storeBrowserContext(token, request.user!.userId, body.pages as unknown as Array<Record<string, unknown>>);
   }
 
   @Post('extension-logout')
