@@ -58,6 +58,25 @@ export class ChatSearchContextDto {
   age?: string | null;
 }
 
+export class ChatResearchSourceDto {
+  @IsString()
+  @MaxLength(300)
+  title!: string;
+
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
+  url!: string;
+
+  @IsString()
+  @MaxLength(12_000)
+  content!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  age?: string | null;
+}
+
 export class ChatBrowserContextPageDto {
   @IsString()
   @MaxLength(200)
@@ -122,6 +141,10 @@ export class ChatBrowserContextPageDto {
   @IsString()
   @MaxLength(500)
   metaDescription?: string;
+
+  @IsOptional()
+  @IsIn(['ready', 'loading', 'permission_unavailable', 'unsupported'])
+  permissionStatus?: 'ready' | 'loading' | 'permission_unavailable' | 'unsupported';
 }
 
 export class ChatProjectContextDto {
@@ -253,6 +276,13 @@ export class ChatRequestDto {
   @ValidateNested({ each: true })
   @Type(() => ChatSearchContextDto)
   webSearchContext?: ChatSearchContextDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => ChatResearchSourceDto)
+  researchContext?: ChatResearchSourceDto[];
 
   @IsArray()
   @ArrayMinSize(1)

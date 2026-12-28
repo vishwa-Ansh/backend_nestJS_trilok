@@ -9,12 +9,13 @@ import { DeveloperAccessGuard, DeveloperChatGuard, DeveloperModeGuard } from './
 import { DeveloperExecutionService } from './developer-execution.service.js';
 import { DeveloperOrchestratorService } from './developer-orchestrator.service.js';
 import { DeveloperTaskHistoryService } from './developer-task-history.service.js';
+import { BrowserTaskService } from './browser-task.service.js';
 import { RepositoryToolsService } from './repository-tools.service.js';
 
 @Module({
   imports: [AuthModule, SearchModule],
   controllers: [DeveloperController, DeveloperBridgeController],
-  providers: [DeveloperAccessGuard, DeveloperChatGuard, DeveloperModeGuard, DeveloperBridgeService, DeveloperApprovalsService, DeveloperExecutionService, DeveloperOrchestratorService, DeveloperTaskHistoryService, RepositoryToolsService],
-  exports: [DeveloperAccessGuard, DeveloperChatGuard, DeveloperApprovalsService, DeveloperOrchestratorService, RepositoryToolsService],
+  providers: [DeveloperAccessGuard, DeveloperChatGuard, DeveloperModeGuard, DeveloperBridgeService, DeveloperApprovalsService, DeveloperExecutionService, DeveloperOrchestratorService, DeveloperTaskHistoryService, BrowserTaskService, RepositoryToolsService],
+  exports: [DeveloperAccessGuard, DeveloperChatGuard, DeveloperApprovalsService, DeveloperOrchestratorService, BrowserTaskService, RepositoryToolsService],
 })
 export class AgentEngineModule {}

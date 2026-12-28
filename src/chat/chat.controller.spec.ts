@@ -30,7 +30,7 @@ describe('ChatController SSE lifecycle', () => {
     const appendMessage = vi.fn().mockResolvedValueOnce({ id: '30' }).mockResolvedValueOnce({ id: '31' });
     const updateAssistantMessage = vi.fn().mockResolvedValue({ id: '31' });
     const conversationService = { appendMessage, updateAssistantMessage, projectContext: vi.fn().mockResolvedValue(undefined) } as unknown as ConversationsService;
-    const chatService = { openCodeWorkflow: vi.fn(async () => (async function* () { yield { type: 'summary_delta', delta: 'Generated project.' }; yield { type: 'complete' }; })()) } as unknown as ChatService;
+    const chatService = { openCodeWorkflow: vi.fn(() => (async function* () { yield { type: 'summary_delta', delta: 'Generated project.' }; yield { type: 'complete' }; })()) } as unknown as ChatService;
     const controller = new ChatController(chatService, conversationService);
     const harness = responseHarness();
 

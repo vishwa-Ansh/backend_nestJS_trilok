@@ -11,6 +11,7 @@ export type BrowserContextPage = {
   tables?: string[];
   codeSnippets?: string[];
   metaDescription?: string;
+  permissionStatus?: 'ready' | 'loading' | 'permission_unavailable' | 'unsupported';
 };
 
 export type BrowserContextSnapshot = {

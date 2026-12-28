@@ -146,7 +146,8 @@ export class DeveloperBridgeService {
     const normalizedPages: Array<Record<string, unknown>> = pages.slice(0, 8).map((page) => ({ ...page, text: typeof page.text === 'string' ? page.text.slice(0, 9000) : '' }));
     const uniquePages = [...new Map<string, Record<string, unknown>>(normalizedPages.map((page) => [String(page.tabId), page])).values()];
     const resolvedActiveTabId = uniquePages.some((page) => String(page.tabId) === activeTabId) ? activeTabId : String(uniquePages[0]?.tabId ?? '');
-    const context = JSON.stringify({ shareId: shareId ?? randomBytes(18).toString('base64url'), activeTabId: resolvedActiveTabId, pages: uniquePages, capturedAt: new Date().toISOString(), expiresAt: Date.now() + 15 * 60_000 });
+    const resolvedShareId = shareId ?? randomBytes(18).toString('base64url');
+    const context = JSON.stringify({ shareId: resolvedShareId, activeTabId: resolvedActiveTabId, pages: uniquePages, capturedAt: new Date().toISOString(), expiresAt: Date.now() + 15 * 60_000 });
     if (context.length > 100_000) throw new ForbiddenException('Selected browser pages exceed the context size limit. Share fewer pages.');
     const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
       UPDATE "DeveloperBridgeSession" SET "browserContext" = ${context}
@@ -155,7 +156,7 @@ export class DeveloperBridgeService {
       RETURNING "userId"
     `.returnsRow({ userId: { codecId: 'pg/int4@1', nullable: false } }).build());
     if (!rows.length) throw new UnauthorizedException('Browser session is no longer active. Sign in again from the extension.');
-    return { stored: true, shareId: shareId ?? undefined, activeTabId: resolvedActiveTabId, pageCount: uniquePages.length };
+    return { stored: true, shareId: resolvedShareId, activeTabId: resolvedActiveTabId, pageCount: uniquePages.length };
   }
 
   async getBrowserContext(userId: number) {
@@ -238,6 +239,17 @@ export class DeveloperBridgeService {
     const userId = rows[0]?.userId;
     if (!userId || !await this.auth.isDeveloperModeEnabled(userId)) return undefined;
     return userId;
+  }
+
+  async browserSessionFingerprint(token: string, userId: number) {
+    if (!token || token.length > 128) throw new UnauthorizedException('A connected browser extension session is required.');
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "tokenHash" FROM "DeveloperBridgeSession"
+      WHERE "tokenHash" = ${this.hash(token)} AND "userId" = ${userId} AND "clientType" = 'browser'
+        AND "revokedAt" IS NULL AND "expiresAt" > now() LIMIT 1
+    `.returnsRow({ tokenHash: { codecId: 'pg/text@1', nullable: false } }).build());
+    if (!rows.length) throw new UnauthorizedException('A connected browser extension session is required.');
+    return rows[0].tokenHash;
   }
 
   private hash(value: string) { return createHash('sha256').update(value).digest('hex'); }

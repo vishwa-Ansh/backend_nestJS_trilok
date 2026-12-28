@@ -1,10 +1,11 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpException, HttpStatus, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUrl, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { BadRequestException, Body, Controller, Delete, Get, HttpException, HttpStatus, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Allow, ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { DeveloperBridgeService } from './developer-bridge.service.js';
 import { DeveloperAccessGuard, DeveloperModeGuard } from './developer-access.guard.js';
+import { BrowserTaskService } from './browser-task.service.js';
 
 class ExchangePairingDto {
   @IsString()
@@ -45,6 +46,7 @@ class BrowserContextPageDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(2000, { each: true }) tables?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(3000, { each: true }) codeSnippets?: string[];
   @IsOptional() @IsString() @MaxLength(500) metaDescription?: string;
+  @IsOptional() @IsIn(['ready', 'loading', 'permission_unavailable', 'unsupported']) permissionStatus?: 'ready' | 'loading' | 'permission_unavailable' | 'unsupported';
 }
 
 class BrowserContextDto {
@@ -59,10 +61,27 @@ class BrowserContextUpdateDto {
   @IsOptional() @IsString() @MaxLength(200) removeTabId?: string;
 }
 
+class BrowserTaskCreateDto {
+  @IsString() @MinLength(1) @MaxLength(1000) objective!: string;
+  @IsArray() @ArrayMaxSize(12) @Allow() actions!: unknown[];
+}
+
+class BrowserTaskResultDto {
+  @IsString() @MaxLength(100) browserSessionId!: string;
+  @IsInt() @Min(0) @Max(11) stepIndex!: number;
+  @IsOptional() @Allow() result?: unknown;
+  @IsOptional() @IsString() @MaxLength(1000) error?: string;
+}
+
+class BrowserTaskApprovalDto {
+  @IsInt() @Min(0) @Max(11) stepIndex!: number;
+  @IsBoolean() approved!: boolean;
+}
+
 @Controller('developer/bridge')
 export class DeveloperBridgeController {
   private readonly pairingStarts = new Map<string, { start: number; count: number }>();
-  constructor(private readonly bridge: DeveloperBridgeService) {}
+  constructor(private readonly bridge: DeveloperBridgeService, private readonly browserTasks: BrowserTaskService) {}
 
   @Post('pair')
   @UseGuards(AuthGuard, DeveloperModeGuard)
@@ -150,10 +169,55 @@ export class DeveloperBridgeController {
     return this.bridge.storeBrowserContext(token, request.user!.userId, body.pages, body.shareId, body.activeTabId);
   }
 
+  @Post('browser/tasks')
+  @UseGuards(DeveloperAccessGuard)
+  createBrowserTask(@Req() request: Request, @Body() body: BrowserTaskCreateDto) {
+    return this.browserTasks.create(request.user!.userId, body.objective, body.actions);
+  }
+
+  @Get('browser/tasks/next')
+  @UseGuards(DeveloperAccessGuard)
+  async claimBrowserTask(@Req() request: Request) {
+    return this.browserTasks.claimNext(request.user!.userId, await this.requireBrowserSessionId(request));
+  }
+
+  @Post('browser/tasks/:taskId/result')
+  @UseGuards(DeveloperAccessGuard)
+  async reportBrowserTaskResult(@Req() request: Request, @Param('taskId') taskId: string, @Body() body: BrowserTaskResultDto) {
+    if (!Number.isSafeInteger(body.stepIndex) || body.stepIndex < 0) throw new BadRequestException('Browser task step index is invalid.');
+    const sessionId = await this.requireBrowserSessionId(request);
+    if (body.browserSessionId !== sessionId) throw new BadRequestException('Browser task session does not match this extension connection.');
+    return this.browserTasks.report(request.user!.userId, sessionId, taskId, body.stepIndex, body.result, body.error);
+  }
+
+  @Get('browser/tasks/:taskId')
+  @UseGuards(DeveloperAccessGuard)
+  getBrowserTask(@Req() request: Request, @Param('taskId') taskId: string) {
+    return this.browserTasks.get(taskId, request.user!.userId);
+  }
+
+  @Post('browser/tasks/:taskId/cancel')
+  @UseGuards(DeveloperAccessGuard)
+  cancelBrowserTask(@Req() request: Request, @Param('taskId') taskId: string) {
+    return this.browserTasks.cancel(taskId, request.user!.userId);
+  }
+
+  @Post('browser/tasks/:taskId/approval')
+  @UseGuards(DeveloperAccessGuard)
+  approveBrowserTask(@Req() request: Request, @Param('taskId') taskId: string, @Body() body: BrowserTaskApprovalDto) {
+    return this.browserTasks.approve(request.user!.userId, taskId, body.stepIndex, body.approved);
+  }
+
   @Post('extension-logout')
   @UseGuards(DeveloperAccessGuard)
   revokeExtensionSession(@Req() request: Request) {
     const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7).trim() : '';
     return this.bridge.revokeSession(token, request.user!.userId).then(() => ({ connected: false }));
+  }
+
+  private async requireBrowserSessionId(request: Request) {
+    const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7).trim() : '';
+    if (!token) throw new BadRequestException('A connected browser extension session is required to execute browser tasks.');
+    return this.bridge.browserSessionFingerprint(token, request.user!.userId);
   }
 }

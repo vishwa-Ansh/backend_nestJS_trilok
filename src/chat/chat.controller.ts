@@ -138,7 +138,9 @@ export class ChatController {
         if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, { type: 'activity', status }).catch(() => abortController.abort());
       }, (event) => {
         if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, event).catch(() => abortController.abort());
-      }, { userId: request.user?.userId, messageId: savedUserMessageId });
+      }, { userId: request.user?.userId, messageId: savedUserMessageId }, (event) => {
+        if (!response.destroyed && !abortController.signal.aborted) void writeSse(response, event).catch(() => abortController.abort());
+      });
       let generated = false;
       let lastCheckpointLength = 0;
       for await (const delta of stream) {
