@@ -5,6 +5,8 @@ import { toPublicApiError } from './api-error.js';
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
+  private lastDatabaseFailureLogAt = 0;
+  private suppressedDatabaseFailures = 0;
 
   catch(error: unknown, host: ArgumentsHost) {
     const context = host.switchToHttp();
@@ -16,7 +18,20 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (publicError.statusCode >= 500) {
       const path = request.originalUrl.split('?')[0];
       const diagnostic = error instanceof Error ? error.stack ?? error.message : String(error);
-      this.logger.error(`${request.method} ${path} failed (requestId=${requestId}, code=${publicError.code})`, diagnostic);
+      const message = `${request.method} ${path} failed (requestId=${requestId}, code=${publicError.code})`;
+      if (publicError.code === 'DATABASE_UNAVAILABLE') {
+        const now = Date.now();
+        if (now - this.lastDatabaseFailureLogAt < 30_000) {
+          this.suppressedDatabaseFailures += 1;
+        } else {
+          const suppressed = this.suppressedDatabaseFailures;
+          this.suppressedDatabaseFailures = 0;
+          this.lastDatabaseFailureLogAt = now;
+          this.logger.error(`${message}${suppressed ? ` (${suppressed} similar database failures suppressed)` : ''}`, diagnostic);
+        }
+      } else {
+        this.logger.error(message, diagnostic);
+      }
     }
 
     if (response.headersSent) {

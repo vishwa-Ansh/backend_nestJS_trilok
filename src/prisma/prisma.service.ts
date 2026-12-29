@@ -33,4 +33,12 @@ export class PrismaService {
     get client() {
         return db;
     }
+
+    async onModuleDestroy() {
+        try {
+            await db.close();
+        } catch (error) {
+            this.logger.warn(`PostgreSQL pool shutdown did not complete cleanly: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
 }

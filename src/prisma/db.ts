@@ -6,6 +6,11 @@ import contractJson from './contract.json' with { type: 'json' };
 
 export const contract = contractFromJson<Contract>(contractJson);
 
+function timeoutFromEnv(name: string, fallback: number) {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 100 && value <= 120_000 ? value : fallback;
+}
+
 const databaseUrl = process.env['DATABASE_URL']?.trim();
 if (!databaseUrl) throw new Error('DATABASE_URL must be configured before the API can start.');
 
@@ -22,4 +27,8 @@ if (!['postgres:', 'postgresql:'].includes(parsedDatabaseUrl.protocol)) {
 export const db = postgres({
   contract,
   url: databaseUrl,
+  poolOptions: {
+    connectionTimeoutMillis: timeoutFromEnv('DATABASE_CONNECTION_TIMEOUT_MS', 8_000),
+    idleTimeoutMillis: timeoutFromEnv('DATABASE_IDLE_TIMEOUT_MS', 30_000),
+  },
 });

@@ -44,6 +44,17 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+Production mode runs the API under a lightweight process supervisor. If the API
+process exits unexpectedly, the supervisor restarts it with a bounded backoff;
+`SIGINT` and `SIGTERM` are forwarded so normal shutdown remains graceful.
+
+The PostgreSQL pool uses an 8 second connection-acquisition timeout and a 30
+second idle timeout by default. Set `DATABASE_CONNECTION_TIMEOUT_MS` or
+`DATABASE_IDLE_TIMEOUT_MS` to an integer from 100 to 120000 to override either
+value. When PostgreSQL is unreachable, API requests return
+`503 DATABASE_UNAVAILABLE`; `/api/health/live` remains available and
+`/api/health/ready` reports the database dependency as unavailable.
+
 ## Run tests
 
 ```bash
