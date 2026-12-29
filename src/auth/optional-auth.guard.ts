@@ -2,13 +2,25 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import type { Request } from 'express';
+import { AuthService } from './auth.service.js';
 
 @Injectable()
 export class OptionalAuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext) {
+  constructor(private readonly authService: AuthService) {}
+
+  async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<Request>();
     const token = request.cookies?.token;
-    if (!token) return true;
+    if (!token) {
+      const bearer = request.headers.authorization?.startsWith('Bearer ')
+        ? request.headers.authorization.slice(7).trim()
+        : '';
+      if (!bearer) return true;
+      const userId = await this.authService.resolveBrowserExtensionSession(bearer);
+      if (!userId) throw new UnauthorizedException('Invalid or expired extension session. Connect this browser again.');
+      request.user = { userId };
+      return true;
+    }
     const secret = process.env.JWT_SECRET;
     if (!secret) throw new UnauthorizedException('Authentication service is not configured.');
     try {

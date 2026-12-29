@@ -6,22 +6,29 @@ import {
 } from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import type { Request } from 'express';
+import { AuthService } from './auth.service.js';
 
 @Injectable()
 export class AuthGuard
     implements CanActivate {
-    canActivate(
+    constructor(private readonly authService: AuthService) {}
+
+    async canActivate(
         context: ExecutionContext,
-    ): boolean {
+    ): Promise<boolean> {
         const request =
             context.switchToHttp().getRequest<Request>();
 
         const token = request.cookies?.token;
 
         if (!token) {
-            throw new UnauthorizedException(
-                'Not authenticated',
-            );
+            const bearer = request.headers.authorization?.startsWith('Bearer ')
+                ? request.headers.authorization.slice(7).trim()
+                : '';
+            const userId = await this.authService.resolveBrowserExtensionSession(bearer);
+            if (!userId) throw new UnauthorizedException('Not authenticated');
+            request.user = { userId };
+            return true;
         }
 
         const secret = process.env.JWT_SECRET;

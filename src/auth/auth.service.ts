@@ -6,6 +6,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -156,6 +157,21 @@ export class AuthService {
       SELECT "developerModeEnabled" FROM "User" WHERE "id" = ${userId} LIMIT 1
     `.returnsRow({ developerModeEnabled: { codecId: 'pg/bool@1', nullable: false } }).build());
     return rows[0]?.developerModeEnabled === true;
+  }
+
+  /** Resolve a paired browser extension credential for account-scoped APIs. */
+  async resolveBrowserExtensionSession(token: string) {
+    if (!token || token.length > 128) return undefined;
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "userId" FROM "DeveloperBridgeSession"
+      WHERE "tokenHash" = ${tokenHash} AND "clientType" = 'browser'
+        AND "revokedAt" IS NULL AND "expiresAt" > now()
+      LIMIT 1
+    `.returnsRow({ userId: { codecId: 'pg/int4@1', nullable: false } }).build());
+    const userId = rows[0]?.userId;
+    if (!userId || !await this.isDeveloperModeEnabled(userId)) return undefined;
+    return userId;
   }
 
   async revokeDeveloperBridgeSessions(accountToken: unknown) {

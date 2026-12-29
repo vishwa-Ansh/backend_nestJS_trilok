@@ -5,6 +5,7 @@ import { AuthController } from './auth.controller.js';
 
 function createService(preferences = new Map<number, boolean>()) {
   const query = vi.fn(async (built: { text: string; values: unknown[] }) => {
+    if (built.text.includes('FROM "DeveloperBridgeSession"')) return [{ userId: 19 }];
     if (built.text.includes('UPDATE "User"')) {
       const userId = Number(built.values[1]);
       preferences.set(userId, built.values[0] === true);
@@ -40,6 +41,14 @@ describe('AuthService Developer Mode preference', () => {
     const { service } = createService(new Map([[1, true], [2, false]]));
     await expect(service.getCurrentUser(1)).resolves.toMatchObject({ developerModeEnabled: true });
     await expect(service.getCurrentUser(2)).resolves.toMatchObject({ developerModeEnabled: false });
+  });
+
+  it('accepts only an active browser pairing for an account with Developer Mode enabled', async () => {
+    const { service, query } = createService(new Map([[19, true]]));
+    await expect(service.resolveBrowserExtensionSession('paired-browser-token')).resolves.toBe(19);
+    expect(query.mock.calls[0]?.[0].text).toContain('"clientType" =');
+    await expect(service.resolveBrowserExtensionSession('')).resolves.toBeUndefined();
+    await expect(createService(new Map([[19, false]])).service.resolveBrowserExtensionSession('paired-browser-token')).resolves.toBeUndefined();
   });
 
   it('updates only the account id established by authentication, ignoring ids in the payload', async () => {
