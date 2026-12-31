@@ -121,9 +121,17 @@ export class ChatService {
     if (input.developerModeEnabled) {
       const developerModel = this.resolveModel(input.model, process.env.CHAT_PROVIDER_MODEL?.trim());
       precomputedRoute = await this.intelligenceRouter.route(input, developerModel, signal);
-      if (!this.hasBrowserIntent(precomputedRoute, input)) {
-      const reply = await this.developerOrchestrator.run(input, signal, onActivity, onDeveloperEvent, taskOwner);
-      return (async function* () { yield reply; })();
+      const hasWorkspace = Boolean(input.developerWorkspaceId?.trim());
+      const rawPrompt = input.messages.at(-1)?.content ?? '';
+      const cleanPrompt = rawPrompt
+        .replace(/<vscode_context>[\s\S]*?<\/vscode_context>/gi, '')
+        .replace(/<custom_instructions>[\s\S]*?<\/custom_instructions>/gi, '')
+        .replace(/^\s*\[MODE:[^\]]*\]\s*/i, '')
+        .trim();
+      const isCodeTask = hasWorkspace && /\b(create|add|build|implement|write|update|edit|modify|refactor|fix|patch|delete|rename|generate)\b/i.test(cleanPrompt);
+      if (isCodeTask || !this.hasBrowserIntent(precomputedRoute, input)) {
+        const reply = await this.developerOrchestrator.run(input, signal, onActivity, onDeveloperEvent, taskOwner);
+        return (async function* () { yield reply; })();
       }
     }
     if (input.agentMode) return this.openAgentStream(input, signal, onCapabilityEvent);

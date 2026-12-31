@@ -71,6 +71,10 @@ export class DeveloperOrchestratorService {
     const apiKey = process.env.CHAT_PROVIDER_API_KEY?.trim();
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const enabledTools = input.webSearchMode === 'disabled' ? TOOLS.filter(({ function: tool }) => tool.name !== 'web_search') : TOOLS;
+    const latestUserText = [...input.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    let mutatingSucceeded = 0;
+    let unappliedNudges = 0;
+    let forceToolNext = false;
     activity?.('planning');
 
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -82,27 +86,47 @@ export class DeveloperOrchestratorService {
           content: 'You have reached the repository tool-use limit. Do not request more tools. Give the best concise final response using only the tool results already available. State what is complete, what is incomplete, and any checks that were not run. Never claim an operation succeeded unless its tool result confirms it.',
         });
       }
-      let response: Response;
-      try {
-        response = await fetch(this.resolveEndpoint(baseUrl), {
+      const sendRequest = (toolChoice: 'auto' | 'required') =>
+        fetch(this.resolveEndpoint(baseUrl), {
           method: 'POST', headers,
-          body: JSON.stringify({ model, messages: providerMessages, tools: finalSynthesisRound ? [] : enabledTools, tool_choice: finalSynthesisRound ? 'none' : 'auto', max_completion_tokens: this.getMaxTokens() }),
+          body: JSON.stringify({ model, messages: providerMessages, tools: finalSynthesisRound ? [] : enabledTools, tool_choice: finalSynthesisRound ? 'none' : toolChoice, max_completion_tokens: this.getMaxTokens() }),
           signal: signal ? AbortSignal.any([AbortSignal.timeout(this.getTimeoutMs()), signal]) : AbortSignal.timeout(this.getTimeoutMs()),
         });
+      let response: Response;
+      try {
+        response = await sendRequest(forceToolNext ? 'required' : 'auto');
+        if (!response.ok && forceToolNext && response.status === 400) {
+          response = await sendRequest('auto');
+        }
       } catch (error) {
         if (signal?.aborted) throw error;
         throw new BadGatewayException('The Developer agent could not reach the model provider.');
       }
+      forceToolNext = false;
       if (!response.ok) throw new BadGatewayException(`The model provider returned HTTP ${response.status} during Developer Mode.`);
       const payload = await response.json() as ProviderResponse;
       const assistant = payload.choices?.[0]?.message;
       if (!assistant) throw new BadGatewayException('The model provider returned an invalid Developer Mode response.');
       const calls = assistant.tool_calls ?? [];
-      providerMessages.push({ role: 'assistant', content: assistant.content ?? null, tool_calls: calls });
+      providerMessages.push({ role: 'assistant', content: assistant.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
       if (!calls.length) {
         const answer = typeof assistant.content === 'string' ? assistant.content.trim() : '';
         if (!answer) throw new BadGatewayException('The Developer agent returned an empty response.');
-        return answer;
+        const looksUnapplied = this.looksLikeUnappliedCode(latestUserText, answer, mutatingSucceeded);
+        if (!finalSynthesisRound && unappliedNudges < 2 && looksUnapplied) {
+          unappliedNudges += 1;
+          forceToolNext = true;
+          activity?.('planning');
+          emit?.({ type: 'workspace_activity', label: 'Enforcing real file write via workspace tools' });
+          providerMessages.push({
+            role: 'user',
+            content: 'STOP: You printed code or file instructions in Markdown instead of executing workspace file tools. No files were created or modified. Call create_file or edit_file NOW with the complete file content. Do NOT output code blocks as a substitute for writing files.',
+          });
+          continue;
+        }
+        return looksUnapplied
+          ? `**Warning: No workspace files were created or modified.** The model returned code text instead of calling \`create_file\` / \`edit_file\`.\n\n${answer}`
+          : answer;
       }
       if (finalSynthesisRound) {
         const fallback = typeof assistant.content === 'string' ? assistant.content.trim() : '';
@@ -132,8 +156,11 @@ export class DeveloperOrchestratorService {
         const toolResult = result && typeof result === 'object' ? (result as { ok?: unknown; result?: unknown }).result : undefined;
         if (result && typeof result === 'object' && (result as { ok?: unknown }).ok === true && toolResult && typeof toolResult === 'object') {
           const change = toolResult as { changeId?: unknown; path?: unknown };
-          if (typeof change.changeId === 'string' && typeof change.path === 'string') emit?.({ type: 'change_applied', changeId: change.changeId, operation: toolName, path: change.path });
-          if (typeof change.changeId === 'string' && typeof change.path === 'string') await publish?.('file.changed', { changeId: change.changeId, filePath: change.path, targetPath: (toolResult as { newPath?: unknown }).newPath, operation: toolName, additions: (toolResult as { addedLines?: unknown }).addedLines ?? 0, deletions: (toolResult as { removedLines?: unknown }).removedLines ?? 0 });
+          if (typeof change.changeId === 'string' && typeof change.path === 'string') {
+            mutatingSucceeded += 1;
+            emit?.({ type: 'change_applied', changeId: change.changeId, operation: toolName, path: change.path });
+            await publish?.('file.changed', { changeId: change.changeId, filePath: change.path, targetPath: (toolResult as { newPath?: unknown }).newPath, operation: toolName, additions: (toolResult as { addedLines?: unknown }).addedLines ?? 0, deletions: (toolResult as { removedLines?: unknown }).removedLines ?? 0 });
+          }
         }
         const ok = Boolean(result && typeof result === 'object' && (result as { ok?: unknown }).ok === true);
         const details = toolResult && typeof toolResult === 'object' && 'stdout' in toolResult ? { command: toolResult } : {};
@@ -217,6 +244,7 @@ export class DeveloperOrchestratorService {
       `Workspace context: ${context.projectName} (workspace-relative paths only). Never access or reveal environment files, credentials, private keys, or paths outside the workspace.`,
       ...(input.projectContext ? [`Chat project: ${input.projectContext.name}.${input.projectContext.instructions?.trim() ? ` Follow these project-specific preferences when relevant: ${input.projectContext.instructions.trim().slice(0, 5000)}` : ''}`] : []),
       'Inspect relevant files before proposing code changes. Use get_project_structure or targeted list_files/search_files/read_file calls. Do not guess file contents or claim changes were applied without a successful tool result.',
+      'STRICT FILE EXECUTION RULE: When the user asks to create, add, build, implement, write, update, edit, fix, refactor, or generate files/pages/components/docs, you MUST call create_file or edit_file to write the actual workspace files. NEVER substitute a Markdown code block for calling create_file/edit_file.',
       'Use the smallest number of repository calls that can answer the request. list_files is non-recursive by default; inspect only relevant folders. Prefer one get_project_structure call for broad architecture, then targeted reads or searches.',
       'Keep each tool-call batch to six operations or fewer. If a batch contains more, handle the available tool results and continue in smaller batches.',
       'Plan complex tasks internally, use only the tools needed, and explain concise findings without exposing hidden reasoning. For fixes, inspect the error and relevant call sites before editing. For code review, report severity and actionable evidence.',
@@ -263,5 +291,26 @@ export class DeveloperOrchestratorService {
   }
   private resolveEndpoint(baseUrl: string) { const normalized = baseUrl.replace(/\/+$/, ''); return /\/chat\/completions(?:\?.*)?$/.test(normalized) ? normalized : `${normalized}/chat/completions`; }
   private getTimeoutMs() { const value = Number(process.env.CHAT_PROVIDER_TIMEOUT_MS ?? 180_000); return Number.isInteger(value) && value >= 1000 && value <= 180_000 ? value : 180_000; }
+  private looksLikeUnappliedCode(userPrompt: string, assistantText: string, mutatingSucceeded: number) {
+    if (mutatingSucceeded > 0) return false;
+    if (/MODE:\s*(ASK|PLAN)\b/i.test(userPrompt)) return false;
+    // Strip injected VS Code metadata blocks so script names like "build" don't trigger false positives
+    const cleanPrompt = userPrompt
+      .replace(/<vscode_context>[\s\S]*?<\/vscode_context>/gi, '')
+      .replace(/<custom_instructions>[\s\S]*?<\/custom_instructions>/gi, '')
+      .replace(/^\s*\[MODE:[^\]]*\]\s*/i, '')
+      .trim();
+    if (/^(what|why|how|when|where|who|which|explain|describe|summarize|list|show me|tell me|can you explain|help me understand)\b/i.test(cleanPrompt)
+      && !/\b(and\s+(create|add|build|implement|write|update|edit|fix|modify|generate))\b/i.test(cleanPrompt)) {
+      return false;
+    }
+    const isImpl = /\b(create|add|build|implement|write|make|generate|update|edit|modify|refactor|fix|patch|rename|move|delete|remove|scaffold|setup|set up|convert|migrate|integrate|replace)\b/i.test(cleanPrompt)
+      && /\b(file|page|component|route|api|endpoint|module|service|hook|util|class|function|script|test|spec|doc|docs|documentation|readme|schema|migration|dashboard|layout|form|modal|button|config|bug|error|issue|type|ts|tsx|js|jsx|py|json|css|html|md)\b|\.[a-z]{1,6}\b|\/[a-z0-9_.-]+/i.test(cleanPrompt);
+    if (!isImpl) return false;
+    const hasCodeBlock = /```[\w+-]*\r?\n[\s\S]{15,}?```/.test(assistantText);
+    const mentionsFile = /\b(create|update|edit|add|write|save|modify)\s+`?[a-z0-9_./\\-]+\.[a-z]{1,8}`?/i.test(assistantText);
+    return hasCodeBlock || mentionsFile;
+  }
+
   private getMaxTokens() { const value = Number(process.env.CHAT_PROVIDER_MAX_TOKENS ?? 16_384); return Number.isInteger(value) && value >= 256 && value <= 65_536 ? value : 16_384; }
 }
