@@ -107,18 +107,42 @@ export class DeveloperBridgeService {
   }
 
   async browserStatus(userId: number) {
-    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+    const activeRows = await this.prisma.client.query(this.prisma.client.raw.sql`
       SELECT "createdAt"::text AS "createdAt", "expiresAt"::text AS "expiresAt", "lastSeenAt"::text AS "lastSeenAt"
       FROM "DeveloperBridgeSession"
       WHERE "userId" = ${userId} AND "clientType" = 'browser' AND "revokedAt" IS NULL AND "expiresAt" > now()
-        AND "lastSeenAt" > now() - interval '2 minutes'
+        AND "lastSeenAt" > now() - interval '5 minutes'
       ORDER BY "createdAt" DESC LIMIT 20
     `.returnsRow({
       createdAt: { codecId: 'pg/text@1', nullable: false },
       expiresAt: { codecId: 'pg/text@1', nullable: false },
       lastSeenAt: { codecId: 'pg/text@1', nullable: true },
     }).build());
-    return { connected: rows.length > 0, connections: rows.map((row) => ({ connectedAt: row.createdAt, expiresAt: row.expiresAt, lastActiveAt: row.lastSeenAt })) };
+    if (activeRows.length > 0) {
+      return {
+        connected: true,
+        hasValidSession: true,
+        stale: false,
+        lastActiveAt: activeRows[0].lastSeenAt,
+        connections: activeRows.map((row) => ({ connectedAt: row.createdAt, expiresAt: row.expiresAt, lastActiveAt: row.lastSeenAt })),
+      };
+    }
+    const validRows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "lastSeenAt"::text AS "lastSeenAt", "expiresAt"::text AS "expiresAt"
+      FROM "DeveloperBridgeSession"
+      WHERE "userId" = ${userId} AND "clientType" = 'browser' AND "revokedAt" IS NULL AND "expiresAt" > now()
+      ORDER BY "lastSeenAt" DESC NULLS LAST LIMIT 1
+    `.returnsRow({
+      lastSeenAt: { codecId: 'pg/text@1', nullable: true },
+      expiresAt: { codecId: 'pg/text@1', nullable: false },
+    }).build());
+    return {
+      connected: false,
+      hasValidSession: validRows.length > 0,
+      stale: validRows.length > 0,
+      lastActiveAt: validRows[0]?.lastSeenAt ?? null,
+      connections: [],
+    };
   }
 
   async heartbeat(token: string, userId: number) {

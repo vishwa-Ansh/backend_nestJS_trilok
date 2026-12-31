@@ -16,10 +16,21 @@ export class OptionalAuthGuard implements CanActivate {
         ? request.headers.authorization.slice(7).trim()
         : '';
       if (!bearer) return true;
-      const userId = await this.authService.resolveBrowserExtensionSession(bearer);
-      if (!userId) throw new UnauthorizedException('Invalid or expired extension session. Connect this browser again.');
-      request.user = { userId };
-      return true;
+      const browserUserId = await this.authService.resolveBrowserExtensionSession(bearer);
+      if (browserUserId) {
+        request.user = { userId: browserUserId };
+        return true;
+      }
+      // Allow paired VS Code bridge sessions on Developer Mode chat requests
+      if (request.body?.developerModeEnabled === true) {
+        const vscodeUserId = await this.authService.resolveVsCodeBridgeSession(bearer);
+        if (vscodeUserId) {
+          request.user = { userId: vscodeUserId };
+          return true;
+        }
+        throw new UnauthorizedException('VS Code bridge session expired or was revoked. Reconnect from Ugronith Settings → Developer Mode.');
+      }
+      throw new UnauthorizedException('Invalid or expired extension session. Connect this browser again.');
     }
     const secret = process.env.JWT_SECRET;
     if (!secret) throw new UnauthorizedException('Authentication service is not configured.');

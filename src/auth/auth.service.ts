@@ -174,6 +174,21 @@ export class AuthService {
     return userId;
   }
 
+  /** Resolve a paired VS Code bridge credential for Developer Mode chat/tools. */
+  async resolveVsCodeBridgeSession(token: string) {
+    if (!token || token.length > 128) return undefined;
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const rows = await this.prisma.client.query(this.prisma.client.raw.sql`
+      SELECT "userId" FROM "DeveloperBridgeSession"
+      WHERE "tokenHash" = ${tokenHash} AND "clientType" = 'vscode'
+        AND "revokedAt" IS NULL AND "expiresAt" > now()
+      LIMIT 1
+    `.returnsRow({ userId: { codecId: 'pg/int4@1', nullable: false } }).build());
+    const userId = rows[0]?.userId;
+    if (!userId || !await this.isDeveloperModeEnabled(userId)) return undefined;
+    return userId;
+  }
+
   async revokeDeveloperBridgeSessions(accountToken: unknown) {
     if (typeof accountToken !== 'string' || !process.env.JWT_SECRET) return;
     try {
